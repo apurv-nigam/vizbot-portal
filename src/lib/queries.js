@@ -1,4 +1,4 @@
-import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueries, useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth0 } from "@auth0/auth0-react";
 import { apiRequest } from "./api";
 
@@ -109,6 +109,18 @@ export function useJobStats(filters = {}) {
   return useQuery({
     queryKey: ["jobs", "stats", filters],
     queryFn: () => authFetch(`/api/v1/jobs/stats${buildQs(filters)}`),
+  });
+}
+
+// Job stats for several groups at once (each includes its sub-groups). Returns { [groupId]: stats }.
+export function useJobStatsForGroups(groupIds = []) {
+  const authFetch = useAuthFetch();
+  return useQueries({
+    queries: groupIds.map((groupId) => ({
+      queryKey: ["jobs", "stats", { group_id: groupId }],
+      queryFn: () => authFetch(`/api/v1/jobs/stats${buildQs({ group_id: groupId })}`),
+    })),
+    combine: (results) => Object.fromEntries(groupIds.map((groupId, i) => [groupId, results[i].data])),
   });
 }
 

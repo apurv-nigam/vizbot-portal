@@ -1,116 +1,16 @@
 import { useState, useRef, useEffect } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   Plus, Search, Loader2, ChevronDown, Briefcase, RotateCcw,
-  User, MapPin, Calendar, CheckCircle2, Clock, Circle, Eye, AlertTriangle,
+  User, MapPin, Calendar, CheckCircle2, Clock, Circle, Eye, AlertTriangle, X,
 } from "lucide-react";
-import { useJobsInfinite, useWorkflows, useGroup } from "@/lib/queries";
+import { useJobsInfinite, useWorkflows, useGroup, useGroups, useSites } from "@/lib/queries";
 import { useUser } from "@/auth/UserProvider";
 import { can, getMyGroupRole } from "@/lib/permissions";
-import { STATUS_CONFIG, STATUS_OPTIONS } from "@/lib/constants";
+import { STATUS_OPTIONS, getCircleName } from "@/lib/constants";
 import ProjectShell from "@/components/ProjectShell";
+import JobCard from "@/components/JobCard";
 import { Button } from "@/components/ui/button";
-
-const STATUS_ICONS = {
-  pending: Circle,
-  in_progress: Clock,
-  submitted: Eye,
-  reviewed: CheckCircle2,
-};
-
-function JobCard({ job, onClick }) {
-  const sc = STATUS_CONFIG[job.status] || STATUS_CONFIG.pending;
-  const StatusIcon = STATUS_ICONS[job.status] || Circle;
-  const isOverdue = job.status !== "reviewed" && job.due_date && new Date(job.due_date) < new Date();
-  const dueStr = job.due_date ? new Date(job.due_date).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : null;
-
-  return (
-    <div
-      onClick={onClick}
-      className="bg-white border border-border rounded-[10px] px-4 py-2.5 cursor-pointer transition-all hover:border-accent/30 hover:shadow-[0_2px_8px_rgba(0,0,0,0.04)]"
-    >
-      {/* Desktop: single row */}
-      <div className="hidden lg:flex items-center gap-4">
-        {/* Title */}
-        <div className="w-[260px] min-w-0 shrink-0">
-          <div className="flex items-center gap-1.5">
-            <p className="text-md font-semibold text-text-primary truncate">{job.title}</p>
-            {job.rework_count > 0 && (
-              <span className="inline-flex items-center gap-0.5 text-2xs font-semibold text-[#CA8A04] bg-[#FEFCE8] px-1.5 py-0.5 rounded shrink-0">
-                <RotateCcw size={8} /> {job.rework_count}x
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* Site */}
-        <div className="w-[140px] min-w-0 shrink-0">
-          <p className="text-base text-text-secondary truncate">{job.site_name || "—"}</p>
-        </div>
-
-        {/* Assigned to */}
-        <div className="w-[140px] min-w-0 shrink-0">
-          {job.assigned_to_name ? (
-            <div className="flex items-center gap-1.5">
-              <div className="w-5 h-5 rounded-full bg-accent-light flex items-center justify-center shrink-0">
-                <span className="text-[8px] font-bold text-accent-text">{job.assigned_to_name[0].toUpperCase()}</span>
-              </div>
-              <span className="text-base text-text-primary truncate">{job.assigned_to_name}</span>
-            </div>
-          ) : (
-            <span className="text-base text-text-disabled">Unassigned</span>
-          )}
-        </div>
-
-        {/* Status */}
-        <div className="w-[100px] shrink-0">
-          <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-md" style={{ color: sc.color, background: sc.bg }}>
-            <StatusIcon size={10} /> {sc.label}
-          </span>
-        </div>
-
-        {/* Due */}
-        <div className="flex-1 min-w-0 text-right">
-          {dueStr ? (
-            <span className={`text-base font-medium ${isOverdue ? "text-[#DC2626]" : "text-text-secondary"}`}>
-              {isOverdue && <AlertTriangle size={10} className="inline mr-1 -mt-px" />}
-              {dueStr}
-            </span>
-          ) : (
-            <span className="text-base text-text-disabled">No due date</span>
-          )}
-        </div>
-      </div>
-
-      {/* Mobile: stacked */}
-      <div className="flex lg:hidden items-start gap-3">
-        <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style={{ background: sc.bg }}>
-          <StatusIcon size={14} style={{ color: sc.color }} />
-        </div>
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-1.5 mb-0.5">
-            <p className="text-md font-semibold text-text-primary truncate">{job.title}</p>
-            {job.rework_count > 0 && (
-              <span className="inline-flex items-center gap-0.5 text-2xs font-semibold text-[#CA8A04] shrink-0">
-                <RotateCcw size={8} /> {job.rework_count}x
-              </span>
-            )}
-          </div>
-          <div className="flex items-center gap-3 flex-wrap text-sm text-text-secondary">
-            {job.site_name && <span className="flex items-center gap-1"><MapPin size={10} className="text-text-muted" /> {job.site_name}</span>}
-            <span className="flex items-center gap-1"><User size={10} className="text-text-muted" /> {job.assigned_to_name || "Unassigned"}</span>
-            {dueStr && (
-              <span className={`flex items-center gap-1 ${isOverdue ? "text-[#DC2626] font-semibold" : ""}`}>
-                <Calendar size={10} className={isOverdue ? "text-[#DC2626]" : "text-text-muted"} /> {dueStr}
-              </span>
-            )}
-          </div>
-        </div>
-        <span className="text-xs font-semibold px-2 py-0.5 rounded-md shrink-0" style={{ color: sc.color, background: sc.bg }}>{sc.label}</span>
-      </div>
-    </div>
-  );
-}
 
 export default function ProjectJobsPage() {
   const navigate = useNavigate();
@@ -124,11 +24,25 @@ export default function ProjectJobsPage() {
   const [workflowFilter, setWorkflowFilter] = useState("");
   const sentinelRef = useRef(null);
 
-  const filters = { group_id: projectId };
+  // Optional ?group_id= narrows the list to one circle/zone/cluster (e.g. from the Overview circle cards)
+  const [searchParams, setSearchParams] = useSearchParams();
+  const groupFilter = searchParams.get("group_id") || "";
+  const { data: allGroups = [] } = useGroups();
+  const groupFilterName = groupFilter ? allGroups.find((g) => g.id === groupFilter)?.name : null;
+  function clearGroupFilter() {
+    const next = new URLSearchParams(searchParams);
+    next.delete("group_id");
+    setSearchParams(next, { replace: true });
+  }
+
+  const filters = { group_id: groupFilter || projectId };
   if (statusFilter) filters.status = statusFilter;
   if (workflowFilter) filters.workflow_id = workflowFilter;
   const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useJobsInfinite(filters);
   const { data: workflows = [] } = useWorkflows({ project_id: projectId });
+
+  const { data: allSites = [] } = useSites();
+  const workflowNameById = Object.fromEntries(workflows.map((w) => [w.id, w.name]));
 
   const jobs = data?.items || [];
   const totalCount = data?.total || 0;
@@ -157,7 +71,7 @@ export default function ProjectJobsPage() {
         <div className="flex items-center justify-between mb-6">
           <div>
             <h1 className="text-4xl font-semibold text-text-primary tracking-[-0.5px]">Jobs</h1>
-            <p className="text-md text-text-secondary mt-1">{totalCount} job{totalCount !== 1 ? "s" : ""} in this project</p>
+            <p className="text-md text-text-secondary mt-1">{totalCount} job{totalCount !== 1 ? "s" : ""} in {groupFilter ? (groupFilterName || "this group") : "this project"}</p>
           </div>
           {can.createJob(vizUser, myGroupRole) && (
             <Button size="sm" className="gap-1.5" onClick={() => navigate(`/projects/${projectId}/jobs/new`)}>
@@ -168,21 +82,27 @@ export default function ProjectJobsPage() {
 
         {/* Filters */}
         <div className="flex items-center gap-2.5 mb-4 flex-wrap">
-          <div className="relative">
+          {groupFilter && (
+            <span className="inline-flex items-center gap-1.5 h-[34px] pl-3 pr-2 rounded-lg bg-accent-light text-accent text-md font-medium">
+              <MapPin size={13} /> {groupFilterName || "Group"}
+              <button onClick={clearGroupFilter} aria-label="Show all jobs in project" className="p-0.5 rounded hover:bg-white/60 cursor-pointer"><X size={13} /></button>
+            </span>
+          )}
+          <div className="relative w-full sm:w-auto">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" />
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search jobs, sites, assignees..." className="h-[34px] pl-[34px] pr-3 w-[300px] bg-white border border-border rounded-lg text-md outline-none focus:border-accent transition-colors" />
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search jobs, sites, assignees..." className="h-[34px] pl-[34px] pr-3 w-full sm:w-[300px] bg-white border border-border rounded-lg text-md outline-none focus:border-accent transition-colors" />
           </div>
           {workflows.length > 0 && (
-            <div className="relative">
-              <select value={workflowFilter} onChange={(e) => setWorkflowFilter(e.target.value)} className="appearance-none h-[34px] pl-3 pr-7 border border-border rounded-lg bg-white text-md cursor-pointer outline-none focus:border-accent">
+            <div className="relative flex-1 min-w-[140px] sm:flex-none sm:max-w-[240px]">
+              <select value={workflowFilter} onChange={(e) => setWorkflowFilter(e.target.value)} className="appearance-none w-full h-[34px] pl-3 pr-7 border border-border rounded-lg bg-white text-md cursor-pointer outline-none focus:border-accent">
                 <option value="">All Workflows</option>
                 {workflows.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
               </select>
               <ChevronDown size={11} className="absolute right-2 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
             </div>
           )}
-          <div className="relative">
-            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="appearance-none h-[34px] pl-3 pr-7 border border-border rounded-lg bg-white text-md cursor-pointer outline-none focus:border-accent">
+          <div className="relative flex-1 min-w-[140px] sm:flex-none sm:max-w-[240px]">
+            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="appearance-none w-full h-[34px] pl-3 pr-7 border border-border rounded-lg bg-white text-md cursor-pointer outline-none focus:border-accent">
               {STATUS_OPTIONS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
             </select>
             <ChevronDown size={11} className="absolute right-2 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
@@ -203,19 +123,13 @@ export default function ProjectJobsPage() {
           </div>
         ) : (
           <>
-            {/* Column headers (desktop) */}
-            <div className="hidden lg:flex items-center gap-4 px-4 mb-1">
-              <span className="w-[260px] shrink-0 text-xs font-semibold text-text-muted uppercase tracking-[0.04em]">Title</span>
-              <span className="w-[140px] shrink-0 text-xs font-semibold text-text-muted uppercase tracking-[0.04em]">Site</span>
-              <span className="w-[140px] shrink-0 text-xs font-semibold text-text-muted uppercase tracking-[0.04em]">Assigned To</span>
-              <span className="w-[100px] shrink-0 text-xs font-semibold text-text-muted uppercase tracking-[0.04em]">Status</span>
-              <span className="flex-1 text-xs font-semibold text-text-muted uppercase tracking-[0.04em] text-right">Due</span>
-            </div>
-            <div className="grid gap-1.5">
+            <div className="space-y-2">
               {filtered.map((job, i) => (
                 <div key={job.id} ref={i === filtered.length - 5 ? sentinelRef : undefined}>
                   <JobCard
                     job={job}
+                    circleName={job.site_id ? getCircleName(allGroups, allSites, projectId, job.site_id) : null}
+                    workflowName={workflowNameById[job.workflow_id]}
                     onClick={() => navigate(`/projects/${projectId}/jobs/${job.id}`)}
                   />
                 </div>

@@ -293,9 +293,9 @@ export default function ProjectSitesPage() {
 
         {/* Search + controls */}
         <div className="flex items-center gap-2.5 mb-4 flex-wrap">
-          <div className="relative">
+          <div className="relative w-full sm:w-auto">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" />
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search sites, codes, districts, states, technicians..." className="h-[34px] pl-[34px] pr-3 w-[380px] bg-white border border-border rounded-lg text-md outline-none focus:border-accent transition-colors" />
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search sites, codes, districts, states, technicians..." className="h-[34px] pl-[34px] pr-3 w-full sm:w-[380px] bg-white border border-border rounded-lg text-md outline-none focus:border-accent transition-colors" />
           </div>
           {can.manageSites(vizUser) && filtered.length > 0 && (
             <button

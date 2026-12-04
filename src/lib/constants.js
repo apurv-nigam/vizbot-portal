@@ -83,6 +83,17 @@ export function getDescendantIds(groups, groupId) {
   return ids;
 }
 
+// Name of the circle (direct child of the project) that a site sits under, or null.
+export function getCircleName(groups, sites, projectId, siteId) {
+  const site = sites.find((s) => s.id === siteId);
+  let g = site && groups.find((x) => x.id === site.group_id);
+  while (g && g.parent_id && g.parent_id !== projectId) {
+    const parentId = g.parent_id;
+    g = groups.find((x) => x.id === parentId);
+  }
+  return g && g.parent_id === projectId ? g.name : null;
+}
+
 export function getBreadcrumbPath(groups, groupId) {
   const trail = [];
   let cur = groups.find((g) => g.id === groupId);

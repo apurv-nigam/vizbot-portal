@@ -183,6 +183,20 @@ export default function SiteDetailPage() {
     workflowJobs[j.workflow_id].push(j);
   });
 
+  // One row per workflow for the Workflow Coverage section (table on wide screens, cards on phones)
+  const coverageRows = Object.entries(workflowJobs).map(([wfId, wfJobs]) => {
+    const latest = [...wfJobs].sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0];
+    return {
+      id: wfId,
+      name: workflowMap[wfId] || "Unknown Workflow",
+      runs: wfJobs.length,
+      reviewed: wfJobs.filter((j) => j.status === "reviewed").length,
+      lastRun: new Date(latest.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+      sc: STATUS_CONFIG[latest.status] || STATUS_CONFIG.pending,
+      Icon: STATUS_ICONS[latest.status] || Circle,
+    };
+  });
+
   return (
     <ProjectShell>
       <div className="max-w-[820px] mx-auto px-6 lg:px-8 py-6">
@@ -244,7 +258,36 @@ export default function SiteDetailPage() {
         {Object.keys(workflowJobs).length > 0 && (
           <div className="mb-6">
             <h2 className="text-xl font-semibold text-text-primary mb-3">Workflow Coverage</h2>
-            <div className="bg-white border border-border rounded-[14px] overflow-hidden">
+            {/* Phones: one card per workflow */}
+            <div className="sm:hidden space-y-2">
+              {coverageRows.map((r) => (
+                <div key={r.id} className="bg-white border border-border rounded-[12px] px-4 py-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <p className="text-base font-medium text-text-primary min-w-0 break-words">{r.name}</p>
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold px-1.5 py-0.5 rounded shrink-0" style={{ color: r.sc.color, background: r.sc.bg }}>
+                      <r.Icon size={9} /> {r.sc.label}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-3 mt-2.5 pt-2.5 border-t border-canvas">
+                    <div>
+                      <p className="text-[11px] font-medium uppercase tracking-[0.04em] text-text-muted">Runs</p>
+                      <p className="text-sm font-medium text-text-primary">{r.runs}</p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] font-medium uppercase tracking-[0.04em] text-text-muted">Reviewed</p>
+                      <p className="text-sm font-medium text-[#16A34A]">{r.reviewed}</p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] font-medium uppercase tracking-[0.04em] text-text-muted">Last run</p>
+                      <p className="text-sm text-text-secondary">{r.lastRun}</p>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Tablet and up: table */}
+            <div className="hidden sm:block bg-white border border-border rounded-[14px] overflow-hidden">
               <table className="w-full">
                 <thead>
                   <tr>
@@ -256,30 +299,21 @@ export default function SiteDetailPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {Object.entries(workflowJobs).map(([wfId, wfJobs]) => {
-                    const wfName = workflowMap[wfId] || "Unknown Workflow";
-                    const wfReviewed = wfJobs.filter((j) => j.status === "reviewed").length;
-                    const latest = [...wfJobs].sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0];
-                    const latestSc = STATUS_CONFIG[latest.status] || STATUS_CONFIG.pending;
-                    const LatestIcon = STATUS_ICONS[latest.status] || Circle;
-                    return (
-                      <tr key={wfId} className="hover:bg-surface-hover transition-colors">
-                        <td className="px-4 py-3 border-b border-canvas">
-                          <p className="text-base font-medium text-text-primary">{wfName}</p>
-                        </td>
-                        <td className="px-3 py-3 border-b border-canvas text-center text-base text-text-primary">{wfJobs.length}</td>
-                        <td className="px-3 py-3 border-b border-canvas text-center text-base font-medium text-[#16A34A]">{wfReviewed}</td>
-                        <td className="px-3 py-3 border-b border-canvas text-base text-text-secondary">
-                          {new Date(latest.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
-                        </td>
-                        <td className="px-3 py-3 border-b border-canvas">
-                          <span className="inline-flex items-center gap-1 text-xs font-semibold px-1.5 py-0.5 rounded" style={{ color: latestSc.color, background: latestSc.bg }}>
-                            <LatestIcon size={9} /> {latestSc.label}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                  {coverageRows.map((r) => (
+                    <tr key={r.id} className="hover:bg-surface-hover transition-colors">
+                      <td className="px-4 py-3 border-b border-canvas">
+                        <p className="text-base font-medium text-text-primary">{r.name}</p>
+                      </td>
+                      <td className="px-3 py-3 border-b border-canvas text-center text-base text-text-primary">{r.runs}</td>
+                      <td className="px-3 py-3 border-b border-canvas text-center text-base font-medium text-[#16A34A]">{r.reviewed}</td>
+                      <td className="px-3 py-3 border-b border-canvas text-base text-text-secondary">{r.lastRun}</td>
+                      <td className="px-3 py-3 border-b border-canvas">
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold px-1.5 py-0.5 rounded" style={{ color: r.sc.color, background: r.sc.bg }}>
+                          <r.Icon size={9} /> {r.sc.label}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>

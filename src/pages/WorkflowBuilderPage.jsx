@@ -51,11 +51,12 @@ function newField(type) {
 }
 
 // ── Sortable Field Editor ──
-function SortableFieldEditor({ field, onChange, onRemove }) {
+function SortableFieldEditor({ field, onChange, onRemove, taskExpanded }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: field.id });
   const style = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.5 : 1, position: "relative", zIndex: isDragging ? 10 : "auto" };
 
-  const [expanded, setExpanded] = useState(!field.label);
+  // Fields open with their task (editors are re-created each time the task expands) but can be collapsed one by one.
+  const [expanded, setExpanded] = useState(taskExpanded || !field.label);
   const typeMeta = FIELD_TYPES.find((t) => t.value === field.type) || FIELD_TYPES[0];
   const Icon = typeMeta.icon;
   const hasOptions = field.type === "single_select" || field.type === "multi_select";
@@ -166,30 +167,35 @@ function SortableTaskEditor({ task, onChange, onRemove, onReorderFields }) {
           <div {...attributes} {...listeners} className="cursor-grab active:cursor-grabbing touch-none" onClick={(e) => e.stopPropagation()}>
             <GripVertical size={14} className="text-text-disabled shrink-0" />
           </div>
-          <span className="text-lg shrink-0">{task.icon}</span>
-          <span className="text-[14px] font-semibold text-text-primary flex-1 truncate">{task.name || "Untitled task"}</span>
+          {expanded ? (
+            <>
+              <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
+                <label className="block text-[12px] font-semibold text-text-secondary mb-1">Icon</label>
+                <Input value={task.icon} onChange={(e) => updateTask({ icon: e.target.value })} className="!h-[36px] !text-lg !w-12 text-center" maxLength={2} placeholder="📋" />
+              </div>
+              <div className="flex-1" onClick={(e) => e.stopPropagation()}>
+                <label className="block text-[12px] font-semibold text-text-secondary mb-1">Task Name *</label>
+                <Input value={task.name} onChange={(e) => updateTask({ name: e.target.value })} placeholder="e.g. Property Exterior" className="!h-[36px] !text-[14px] !font-semibold" />
+              </div>
+            </>
+          ) : (
+            <>
+              <span className="text-lg shrink-0">{task.icon}</span>
+              <span className="text-[14px] font-semibold text-text-primary flex-1 truncate">{task.name || "Untitled task"}</span>
+            </>
+          )}
           <span className="text-[12px] text-text-muted shrink-0">{task.fields.length} field{task.fields.length !== 1 ? "s" : ""}</span>
           <button onClick={(e) => { e.stopPropagation(); onRemove(); }} className="p-0.5 rounded text-text-disabled hover:text-[#DC2626] transition-colors cursor-pointer"><X size={14} /></button>
           {expanded ? <ChevronUp size={14} className="text-text-muted" /> : <ChevronDown size={14} className="text-text-muted" />}
         </div>
 
         {expanded && (
-          <CardContent className="px-4 pb-4 pt-0 space-y-4">
-            <div className="h-px bg-border" />
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[12px] font-semibold text-text-secondary mb-1">Task Name *</label>
-                <Input value={task.name} onChange={(e) => updateTask({ name: e.target.value })} placeholder="e.g. Property Exterior" className="!h-[36px] !text-[13px]" />
-              </div>
-              <div>
-                <label className="block text-[12px] font-semibold text-text-secondary mb-1">Icon</label>
-                <Input value={task.icon} onChange={(e) => updateTask({ icon: e.target.value })} className="!h-[36px] !text-[13px] !w-20" maxLength={2} />
-              </div>
-            </div>
-            <div>
+          <CardContent className="pb-4 pt-0 space-y-4 pl-[42px] pr-4">
+            <div className="pb-2">
               <label className="block text-[12px] font-semibold text-text-secondary mb-1">Description</label>
-              <Input value={task.description} onChange={(e) => updateTask({ description: e.target.value })} placeholder="Instructions for this task" className="!h-[36px] !text-[13px]" />
+              <Input value={task.description || ""} onChange={(e) => updateTask({ description: e.target.value })} onClick={(e) => e.stopPropagation()} placeholder="Instructions for this task..." className="!h-[36px] !text-[13px]" />
             </div>
+            <div className="h-px bg-border" />
 
             {/* Fields */}
             <div>
@@ -228,7 +234,7 @@ function SortableTaskEditor({ task, onChange, onRemove, onReorderFields }) {
                   <SortableContext items={task.fields.map((f) => f.id)} strategy={verticalListSortingStrategy}>
                     <div className="space-y-2">
                       {task.fields.map((field, i) => (
-                        <SortableFieldEditor key={field.id} field={field} onChange={(f) => updateField(i, f)} onRemove={() => removeField(i)} />
+                        <SortableFieldEditor key={field.id} field={field} onChange={(f) => updateField(i, f)} onRemove={() => removeField(i)} taskExpanded={expanded} />
                       ))}
                     </div>
                   </SortableContext>

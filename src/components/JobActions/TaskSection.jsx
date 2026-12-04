@@ -45,7 +45,9 @@ function FieldValue({ field, val, onPreview }) {
   }
 
   if (field.type === "boolean" && hasValue) {
-    return <span className={`text-md font-medium ${val ? "text-[#16A34A]" : "text-[#DC2626]"}`}>{val ? "Yes" : "No"}</span>;
+    // Older app versions saved these answers as the text "Yes" or "No"
+    const isYes = val === true || ["yes", "true"].includes(String(val).toLowerCase());
+    return <span className={`text-md font-medium ${isYes ? "text-[#16A34A]" : "text-[#DC2626]"}`}>{isYes ? "Yes" : "No"}</span>;
   }
 
   if (!hasValue) {
