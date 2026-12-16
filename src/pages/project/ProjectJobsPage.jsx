@@ -4,10 +4,10 @@ import {
   Plus, Search, Loader2, ChevronDown, Briefcase, RotateCcw,
   User, MapPin, Calendar, CheckCircle2, Clock, Circle, Eye, AlertTriangle, X,
 } from "lucide-react";
-import { useJobsInfinite, useWorkflows, useGroup, useGroups, useSites } from "@/lib/queries";
+import { useJobsInfinite, useWorkflows, useGroup, useGroups } from "@/lib/queries";
 import { useUser } from "@/auth/UserProvider";
 import { can, getMyGroupRole } from "@/lib/permissions";
-import { STATUS_OPTIONS, getCircleName } from "@/lib/constants";
+import { STATUS_OPTIONS } from "@/lib/constants";
 import ProjectShell from "@/components/ProjectShell";
 import JobCard from "@/components/JobCard";
 import { Button } from "@/components/ui/button";
@@ -41,7 +41,6 @@ export default function ProjectJobsPage() {
   const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useJobsInfinite(filters);
   const { data: workflows = [] } = useWorkflows({ project_id: projectId });
 
-  const { data: allSites = [] } = useSites();
   const workflowNameById = Object.fromEntries(workflows.map((w) => [w.id, w.name]));
 
   const jobs = data?.items || [];
@@ -128,8 +127,7 @@ export default function ProjectJobsPage() {
                 <div key={job.id} ref={i === filtered.length - 5 ? sentinelRef : undefined}>
                   <JobCard
                     job={job}
-                    circleName={job.site_id ? getCircleName(allGroups, allSites, projectId, job.site_id) : null}
-                    workflowName={workflowNameById[job.workflow_id]}
+                      workflowName={workflowNameById[job.workflow_id]}
                     onClick={() => navigate(`/projects/${projectId}/jobs/${job.id}`)}
                   />
                 </div>

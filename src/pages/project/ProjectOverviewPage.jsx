@@ -3,7 +3,7 @@ import { Loader2, MapPin, RotateCcw, Plus, ChevronRight, Calendar, AlertTriangle
 import { useGroup, useGroups, useSites, useJobs, useJobStats, useJobStatsForGroups, useWorkflows } from "@/lib/queries";
 import { useUser } from "@/auth/UserProvider";
 import { can, getMyGroupRole } from "@/lib/permissions";
-import { getChildren, getDescendantIds, getCircleName } from "@/lib/constants";
+import { getChildren, getDescendantIds } from "@/lib/constants";
 import ProjectShell from "@/components/ProjectShell";
 import JobCard from "@/components/JobCard";
 import { Button } from "@/components/ui/button";
@@ -204,7 +204,6 @@ export default function ProjectOverviewPage() {
                 <JobCard
                   key={job.id}
                   job={job}
-                  circleName={job.site_id ? getCircleName(allGroups, allSites, id, job.site_id) : null}
                   workflowName={workflowNameById[job.workflow_id]}
                   onClick={() => navigate(`/projects/${id}/jobs/${job.id}`)}
                 />

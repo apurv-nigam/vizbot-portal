@@ -1,15 +1,17 @@
+import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft, Loader2, MapPin, Hash, Building2, User, Calendar,
   CheckCircle2, Clock, Circle, Eye, RotateCcw, Plus, ChevronRight,
-  AlertTriangle, Briefcase,
+  AlertTriangle, Briefcase, Pencil, Radio,
 } from "lucide-react";
-import { useSite, useJobs, useWorkflows, useGroup } from "@/lib/queries";
+import { useSite, useSites, useJobs, useWorkflows, useGroup } from "@/lib/queries";
 import { useUser } from "@/auth/UserProvider";
 import { can, getMyGroupRole } from "@/lib/permissions";
 import { STATUS_CONFIG } from "@/lib/constants";
 import ProjectShell from "@/components/ProjectShell";
 import { Button } from "@/components/ui/button";
+import SiteFormModal from "@/components/SiteFormModal";
 
 const STATUS_ICONS = {
   pending: Circle,
@@ -129,6 +131,8 @@ export default function SiteDetailPage() {
 
   const { data: site, isLoading: siteLoading } = useSite(siteId);
   const { data: project } = useGroup(projectId);
+  const { data: allSites = [] } = useSites();
+  const [editing, setEditing] = useState(false);
   const { data: jobsData, isLoading: jobsLoading } = useJobs({ site_id: siteId, limit: 200 });
   const jobs = jobsData?.items || [];
   const { data: workflows = [] } = useWorkflows({ project_id: projectId });
@@ -213,17 +217,25 @@ export default function SiteDetailPage() {
               <h1 className="text-4xl font-bold text-text-primary tracking-[-0.3px]">{site.name}</h1>
               {site.code && <p className="text-lg font-mono text-text-muted mt-0.5">{site.code}</p>}
             </div>
-            {can.createJob(vizUser, myGroupRole) && (
-              <Button size="sm" className="gap-1.5" onClick={() => navigate(`${basePath}/jobs/new`)}>
-                <Plus size={13} /> Create Job
-              </Button>
-            )}
+            <div className="flex items-center gap-2 shrink-0">
+              {can.manageSites(vizUser) && (
+                <Button variant="secondary" size="sm" className="gap-1.5" onClick={() => setEditing(true)}>
+                  <Pencil size={13} /> Edit
+                </Button>
+              )}
+              {can.createJob(vizUser, myGroupRole) && (
+                <Button size="sm" className="gap-1.5" onClick={() => navigate(`${basePath}/jobs/new`)}>
+                  <Plus size={13} /> Create Job
+                </Button>
+              )}
+            </div>
           </div>
 
           <div className="flex flex-wrap gap-2.5">
             <InfoPill icon={Building2} label="Type" value={site.site_type} />
             <InfoPill icon={MapPin} label="Location" value={[site.district, site.state].filter(Boolean).join(", ")} />
             <InfoPill icon={User} label="Technician" value={site.technician_name} />
+            <InfoPill icon={Radio} label="Operators" value={(site.metadata?.opcos || []).join(", ")} />
             {site.latitude && site.longitude && (
               <InfoPill icon={MapPin} label="Coordinates" value={`${site.latitude.toFixed(4)}, ${site.longitude.toFixed(4)}`} />
             )}
@@ -370,6 +382,7 @@ export default function SiteDetailPage() {
           )}
         </div>
       </div>
+      <SiteFormModal open={editing} onClose={() => setEditing(false)} site={site} sites={allSites} opcos={project?.opcos || []} />
     </ProjectShell>
   );
 }

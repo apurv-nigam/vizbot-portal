@@ -79,8 +79,10 @@ aws s3 cp ./dist/version.json "s3://$BUCKET/version.json" \
 
 # Sync remaining static files
 echo "Syncing static files..."
+# app/ (field app updates) and projects/ (point clouds) exist only in the bucket: never delete them
 aws s3 sync ./dist "s3://$BUCKET/" --size-only --delete \
   --exclude "assets/*" --exclude "index.html" --exclude "version.json" \
+  --exclude "app/*" --exclude "projects/*" \
   --profile "$AWS_PROFILE"
 
 # Invalidate only non-hashed files (assets are cache-busted by filename)

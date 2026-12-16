@@ -8,6 +8,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useUser } from "@/auth/UserProvider";
 import { can, getMyGroupRole } from "@/lib/permissions";
 import { getChildren, getDescendantIds } from "@/lib/constants";
+import OpcoListCard from "@/components/OpcoListCard";
 import ProjectShell from "@/components/ProjectShell";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -426,6 +427,8 @@ export default function ProjectSettingsPage() {
               </div>
             </CardContent>
           </Card>
+
+          {project && <OpcoListCard project={project} canManage={canManage} />}
 
           {/* ═══ Members ═══ */}
           <Card>

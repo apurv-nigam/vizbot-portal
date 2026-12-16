@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Search, Loader2, MapPin, User, ChevronDown, Hash, Building2, ExternalLink } from "lucide-react";
+import { Search, Loader2, MapPin, User, ChevronDown, Hash, Building2, ExternalLink, Plus } from "lucide-react";
 import { useSites, useGroups, useGroup, useTransferSite, useSearchMembers } from "@/lib/queries";
 import { useAuth0 } from "@auth0/auth0-react";
 import { apiRequest } from "@/lib/api";
@@ -11,6 +11,7 @@ import { can } from "@/lib/permissions";
 import { getDescendantIds } from "@/lib/constants";
 import ProjectShell from "@/components/ProjectShell";
 import { Button } from "@/components/ui/button";
+import SiteFormModal from "@/components/SiteFormModal";
 
 // ── Assign Group Modal ──
 function AssignGroupModal({ open, onClose, siteIds, groups, projectId }) {
@@ -235,11 +236,13 @@ export default function ProjectSitesPage() {
 
   const { data: allSites = [], isLoading } = useSites();
   const { data: allGroups = [] } = useGroups();
+  const { data: project } = useGroup(projectId);
 
   const [search, setSearch] = useState("");
   const [selectedIds, setSelectedIds] = useState([]);
   const [showAssignGroup, setShowAssignGroup] = useState(false);
   const [showAssignTech, setShowAssignTech] = useState(false);
+  const [showAddSite, setShowAddSite] = useState(false);
   const groupFilter = searchParams.get("group_id") || "";
 
   const descIds = getDescendantIds(allGroups, projectId);
@@ -256,6 +259,13 @@ export default function ProjectSitesPage() {
     if (groupFilterIds && !groupFilterIds.includes(s.group_id)) return false;
     return true;
   });
+
+  // Groups a new site can go into: the lowest-level groups of this project,
+  // narrowed to the group being viewed when there is one.
+  const addScopeIds = groupFilterIds || descIds;
+  const addGroups = allGroups.filter((g) => addScopeIds.includes(g.id) && g.id !== projectId && !allGroups.some((c) => c.parent_id === g.id));
+  const addGroupId = activeGroup && addGroups.length === 1 && addGroups[0].id === activeGroup.id ? activeGroup.id : "";
+  const canAddSite = can.manageSites(vizUser) && addGroups.length > 0;
 
   const groupMap = {};
   allGroups.forEach((g) => { groupMap[g.id] = g; });
@@ -278,6 +288,11 @@ export default function ProjectSitesPage() {
             </h1>
             <p className="text-md text-text-secondary mt-1">{filtered.length} site{filtered.length !== 1 ? "s" : ""}</p>
           </div>
+          {canAddSite && (
+            <Button size="sm" className="gap-1.5 shrink-0" onClick={() => setShowAddSite(true)}>
+              <Plus size={13} /> Add site
+            </Button>
+          )}
         </div>
 
         {/* Bulk action bar */}
@@ -317,7 +332,12 @@ export default function ProjectSitesPage() {
         ) : filtered.length === 0 ? (
           <div className="bg-white border border-border rounded-[14px] py-16 text-center">
             <MapPin size={24} className="text-text-disabled mx-auto mb-3" />
-            <p className="text-lg text-text-muted">{search || groupFilter ? "No sites match your filters" : "No sites in this project yet"}</p>
+            <p className="text-lg text-text-muted">{search ? "No sites match your search" : activeGroup ? `No sites in ${activeGroup.name} yet` : "No sites in this project yet"}</p>
+            {canAddSite && !search && (
+              <Button variant="secondary" size="sm" className="gap-1.5 mt-4" onClick={() => setShowAddSite(true)}>
+                <Plus size={13} /> Add site
+              </Button>
+            )}
           </div>
         ) : (
           <>
@@ -356,6 +376,14 @@ export default function ProjectSitesPage() {
         open={showAssignTech}
         onClose={() => { setShowAssignTech(false); setSelectedIds([]); }}
         siteIds={selectedIds}
+      />
+      <SiteFormModal
+        open={showAddSite}
+        onClose={() => setShowAddSite(false)}
+        groups={addGroups}
+        groupId={addGroupId}
+        sites={allSites}
+        opcos={project?.opcos || []}
       />
     </ProjectShell>
   );

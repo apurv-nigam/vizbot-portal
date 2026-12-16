@@ -1,26 +1,40 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import {
-  ArrowLeft, Loader2, MapPin, Calendar, Building2,
-  Clock, Circle, CheckCircle2,
-  Send, RotateCcw, UserCheck,
-} from "lucide-react";
+import { ArrowLeft, Loader2, CheckCircle2, Send, RotateCcw, UserCheck, MessageSquare } from "lucide-react";
 import { useJob, useGroup, useReviewJob, useReworkJob, useReassignJob, useResendJob } from "@/lib/queries";
 import ProjectShell from "@/components/ProjectShell";
 import { useUser } from "@/auth/UserProvider";
 import { can, getMyGroupRole } from "@/lib/permissions";
+import { STATUS_CONFIG } from "@/lib/constants";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/modal";
-import TaskSection from "@/components/JobActions/TaskSection";
+import { TaskCard, TaskDialog } from "@/components/JobActions/TaskSection";
+import { FailuresCard, ImageLightbox, SummaryRibbon } from "@/components/JobActions/JobResults";
+import { fieldPhotos, proofPhotos, taskStatus } from "@/components/JobActions/answers";
 import ReworkModal from "@/components/JobActions/ReworkModal";
 import ReassignModal from "@/components/JobActions/ReassignModal";
 
-const STATUS_CONFIG = {
-  pending: { label: "Pending", color: "var(--color-text-muted)", bg: "var(--color-canvas)", icon: Circle },
-  in_progress: { label: "In Progress", color: "#2563EB", bg: "#EFF6FF", icon: Clock },
-  submitted: { label: "Submitted", color: "#CA8A04", bg: "#FEFCE8", icon: CheckCircle2 },
-  reviewed: { label: "Reviewed", color: "#16A34A", bg: "#ECFDF5", icon: CheckCircle2 },
-};
+// Job titles are usually generated as "Site name (CODE) — Workflow name".
+const TITLE_PATTERN = /^(.+?)\s*(\([^)]+\))\s*[—–-]\s*(.+)$/;
+
+function formatDate(d, withTime = false) {
+  return new Date(d).toLocaleString("en-GB", {
+    day: "numeric", month: "short", year: "numeric",
+    ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {}),
+  });
+}
+
+// One fact in the header: small label over its value.
+function Meta({ label, value, note }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-[12px] text-text-secondary">{label}</dt>
+      <dd className="text-[14px] font-semibold text-text-primary break-words">
+        {value}{note && <span className="ml-1.5 text-[12px] font-semibold text-[#DC2626]">{note}</span>}
+      </dd>
+    </div>
+  );
+}
 
 export default function JobDetailPage() {
   const { vizUser } = useUser();
@@ -42,6 +56,8 @@ export default function JobDetailPage() {
   const [showReassignModal, setShowReassignModal] = useState(false);
   const [showResendConfirm, setShowResendConfirm] = useState(false);
   const [actionSuccess, setActionSuccess] = useState(null);
+  const [openTaskId, setOpenTaskId] = useState(null); // the task whose questions and answers are open
+  const [photo, setPhoto] = useState(null); // the photo open in the viewer
 
   function showSuccess(msg) {
     setActionSuccess(msg);
@@ -90,7 +106,7 @@ export default function JobDetailPage() {
   if (error || !job) {
     return (
       <ProjectShell>
-        <div className="max-w-[600px] mx-auto text-center py-20">
+        <div className="max-w-[600px] mx-auto text-center px-6 py-20">
           <p className="text-lg text-[#DC2626] mb-4">{error || "Job not found"}</p>
           <Button variant="secondary" onClick={() => navigate(`${basePath}/jobs`)}>Back to Jobs</Button>
         </div>
@@ -98,177 +114,181 @@ export default function JobDetailPage() {
     );
   }
 
-  const status = STATUS_CONFIG[job.status] || STATUS_CONFIG.pending;
-  const StatusIcon = status.icon;
+  const sc = STATUS_CONFIG[job.status] || STATUS_CONFIG.pending;
   const tasks = job.capture_config?.tasks || [];
   const submissions = job.submissions || {};
   const reworkComments = job.rework_comments || {};
 
-  const totalFields = tasks.reduce((sum, t) => sum + (t.fields?.length || 0), 0);
-  const totalCompleted = tasks.reduce((sum, t) => {
-    const td = submissions[t.id] || {};
-    return sum + (t.fields || []).filter(f => {
-      const v = td[f.id];
-      return v !== undefined && v !== null && v !== "";
-    }).length;
-  }, 0);
-
   const isPending = job.status === "pending";
   const isSubmitted = job.status === "submitted";
+  const surveyed = isSubmitted || job.status === "reviewed";
+
+  const statusById = Object.fromEntries(tasks.map((t) => [t.id, taskStatus(t, submissions[t.id])]));
+  const totals = tasks.reduce((sum, t) => {
+    const st = statusById[t.id];
+    return { pass: sum.pass + st.pass, fail: sum.fail + st.fail, missing: sum.missing + st.missing, photos: sum.photos + st.photos };
+  }, { pass: 0, fail: 0, missing: 0, photos: 0 });
+
+  // Every photo of the job, in page order, so the viewer can step through them.
+  const allPhotos = tasks.flatMap((t) => (t.fields || []).flatMap((f) => [...fieldPhotos(f, submissions[t.id]), ...proofPhotos(f, submissions[t.id])]));
+
+  const person = job.assigned_to_name || job.assigned_to_email;
+  const canAct = can.manageJobs(vizUser, myGroupRole) && (isPending || isSubmitted);
+
+  const m = job.title?.match(TITLE_PATTERN);
+  const heading = m ? m[1] : job.title;
+  const code = m ? m[2] : null;
+  const taskName = m ? m[3] : null;
+
+  // Reviewer feedback, by task. Feedback can point at a task the workflow no longer has, so list it all here.
+  const taskNameById = Object.fromEntries(tasks.map((t) => [t.id, t.name]));
+  const feedback = Object.entries(reworkComments).filter(([, c]) => c);
+
+  const isOverdue = job.due_date && !surveyed && new Date(job.due_date) < new Date();
+  const updated = job.updated_at || job.created_at;
+
+  const report = surveyed && tasks.length > 0; // a finished inspection shows its result
+
+
+  const openTask = tasks.find((t) => t.id === openTaskId);
+
+  const responses = tasks.length === 0 ? (
+    <div className="bg-white border border-border rounded-[14px] px-6 py-10 text-center">
+      <p className="text-[15px] text-text-secondary">This job's workflow has no tasks.</p>
+    </div>
+  ) : (
+    /* Cards flow down each column, so cards of different heights pack with no gaps */
+    <div className={`columns-1 md:columns-2 gap-4 ${report ? "xl:columns-3" : ""}`}>
+      {tasks.map((task) => (
+        <TaskCard
+          key={task.id}
+          task={task}
+          taskData={submissions[task.id]}
+          reworkComment={reworkComments[task.id]}
+          showStatus={surveyed}
+          onOpen={() => setOpenTaskId(task.id)}
+          onOpenPhoto={setPhoto}
+        />
+      ))}
+    </div>
+  );
 
   return (
     <ProjectShell>
-      <div className="max-w-[760px] mx-auto">
+      <div className={`${report ? "max-w-[1560px]" : "max-w-[880px]"} mx-auto px-4 sm:px-6 lg:px-8 py-5`}>
         <button
           onClick={() => navigate(`${basePath}/jobs`)}
-          className="flex items-center gap-1.5 text-md font-medium text-text-muted hover:text-text-secondary transition-colors duration-200 cursor-pointer mb-6"
+          className="inline-flex items-center gap-1.5 text-[14px] font-medium text-text-secondary hover:text-text-primary transition-colors cursor-pointer mb-3"
         >
-          <ArrowLeft size={14} />
-          Jobs
+          <ArrowLeft size={15} /> Jobs
         </button>
 
         {actionSuccess && (
-          <div className="mb-4 flex items-center gap-2 bg-[#ECFDF5] border border-[#16A34A]/20 text-[#16A34A] rounded-lg px-4 py-2.5 text-md font-medium animate-[fadeIn_0.15s_ease-out]">
-            <CheckCircle2 size={14} />
-            {actionSuccess}
+          <div role="status" className="mb-4 flex items-center gap-2 bg-[#ECFDF5] border border-[#16A34A]/20 text-[#15803D] rounded-[10px] px-4 py-2.5 text-[14px] font-medium animate-[fadeIn_0.15s_ease-out]">
+            <CheckCircle2 size={15} /> {actionSuccess}
           </div>
         )}
 
-        {/* Job header */}
-        <div className="mb-8">
-          <div className="flex items-start justify-between mb-5">
-            <div>
-              <h1 className="text-4xl font-bold text-text-primary tracking-[-0.3px] leading-tight">{job.title}</h1>
-              {job.rework_count > 0 && (
-                <span className="inline-flex items-center gap-1 mt-2 text-sm font-semibold text-[#CA8A04] bg-[#FEFCE8] px-2 py-0.5 rounded-full">
-                  <RotateCcw size={10} /> Returned {job.rework_count}x
-                </span>
-              )}
+        {/* Header: who, when, and what to do with it, in one band */}
+        <section className="bg-white border border-border rounded-[14px] px-5 sm:px-6 py-4 flex flex-wrap items-center gap-x-8 gap-y-4">
+          <div className="min-w-0 flex-1 basis-[260px]">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <h1 className="text-[22px] font-semibold tracking-[-0.3px] text-text-primary leading-tight">
+                {/* Wrap only at spaces, never inside names like "Tower-2" or codes like "CH-002" */}
+                {[...(heading || "").split(" "), ...(code ? [code] : [])].map((word, i) => (
+                  <Fragment key={i}>{i > 0 && " "}<span className="whitespace-nowrap">{word}</span></Fragment>
+                ))}
+              </h1>
+              <span className="px-2.5 py-0.5 rounded-full text-[13px] font-semibold" style={{ color: sc.color, background: sc.bg }}>{sc.label}</span>
             </div>
-            <span
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-base font-semibold shrink-0 ml-4"
-              style={{ color: status.color, background: status.bg }}
-            >
-              <StatusIcon size={12} /> {status.label}
-            </span>
-          </div>
-
-          {/* Metadata pills */}
-          <div className="flex flex-wrap items-center gap-2.5 mb-5">
-            {job.site_name && (
-              <div className="inline-flex items-center gap-1.5 bg-white border border-border rounded-lg px-3 py-2">
-                <Building2 size={13} className="text-text-muted shrink-0" />
-                <span className="text-md font-medium text-text-primary">{job.site_name}</span>
-              </div>
-            )}
-            <div className="inline-flex items-center gap-2 bg-white border border-border rounded-lg px-3 py-2">
-              <div className="w-5 h-5 rounded-full bg-accent-light flex items-center justify-center shrink-0">
-                <span className="text-2xs font-bold text-accent">
-                  {(job.assigned_to_name || job.assigned_to_email || "?")[0].toUpperCase()}
-                </span>
-              </div>
-              <span className="text-md font-medium text-text-primary">
-                {job.assigned_to_name || job.assigned_to_email || "Unassigned"}
-              </span>
-            </div>
-            {job.due_date && (
-              <div className="inline-flex items-center gap-1.5 bg-white border border-border rounded-lg px-3 py-2">
-                <Calendar size={13} className="text-text-muted" />
-                <span className="text-md font-medium text-text-primary">
-                  {new Date(job.due_date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
-                </span>
-              </div>
-            )}
-            {job.location && (
-              <div className="inline-flex items-center gap-1.5 bg-white border border-border rounded-lg px-3 py-2">
-                <MapPin size={13} className="text-text-muted shrink-0" />
-                <span className="text-md font-medium text-text-primary">{job.location}</span>
-              </div>
+            {taskName && <p className="mt-1 text-[14px] text-text-secondary">{taskName}</p>}
+            {job.rework_count > 0 && (
+              <p className="mt-1.5 inline-flex items-center gap-1.5 text-[13px] font-medium text-[#B45309]">
+                <RotateCcw size={13} /> Sent back for rework {job.rework_count} time{job.rework_count !== 1 ? "s" : ""}
+              </p>
             )}
           </div>
 
-          {/* Progress bar */}
-          {totalFields > 0 && (
-            <div className="mb-5">
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="text-base font-medium text-text-secondary">Completion</span>
-                <span className="text-base font-semibold text-text-primary">{totalCompleted}/{totalFields} fields</span>
-              </div>
-              <div className="h-1.5 bg-border rounded-full overflow-hidden">
-                <div
-                  className="h-full rounded-full transition-all duration-500 ease-out"
-                  style={{
-                    width: `${totalFields > 0 ? (totalCompleted / totalFields) * 100 : 0}%`,
-                    background: totalCompleted === totalFields ? "#16A34A" : "var(--color-accent)",
-                  }}
-                />
-              </div>
-            </div>
-          )}
+          <dl className="flex flex-wrap gap-x-8 gap-y-3">
+            <Meta label={surveyed ? "Surveyed by" : "Assigned to"} value={person || "Unassigned"} />
+            <Meta label="Due" value={job.due_date ? formatDate(job.due_date) : "No due date"} note={isOverdue ? "Overdue" : null} />
+            <Meta label="Last updated" value={formatDate(updated, true)} />
+          </dl>
 
-          {/* Instructions */}
-          {job.instructions && (
-            <div className="bg-accent-light/50 border border-accent/10 rounded-lg px-4 py-3 mb-5">
-              <p className="text-base font-semibold text-accent mb-1">Instructions</p>
-              <p className="text-md text-text-primary leading-relaxed whitespace-pre-wrap">{job.instructions}</p>
-            </div>
-          )}
-
-          {/* Action buttons — admin/owner only */}
-          {can.manageJobs(vizUser, myGroupRole) && (isPending || isSubmitted) && (
-            <div className="flex flex-wrap gap-2.5">
+          {canAct && (
+            <div className="flex flex-col-reverse sm:flex-row gap-2.5 w-full sm:w-auto sm:ml-auto">
               {isSubmitted && (
                 <>
-                  <Button size="sm" onClick={() => setShowReviewConfirm(true)} className="gap-1.5">
-                    <CheckCircle2 size={13} /> Mark as Reviewed
+                  <Button variant="secondary" onClick={() => setShowReworkModal(true)} className="gap-1.5 justify-center">
+                    <RotateCcw size={14} /> Send back for rework
                   </Button>
-                  <Button variant="secondary" size="sm" onClick={() => setShowReworkModal(true)} className="gap-1.5">
-                    <RotateCcw size={13} /> Send Back for Rework
+                  <Button onClick={() => setShowReviewConfirm(true)} className="gap-1.5 justify-center">
+                    <CheckCircle2 size={14} /> Mark as reviewed
                   </Button>
                 </>
               )}
               {isPending && (
                 <>
-                  <Button variant="secondary" size="sm" onClick={() => setShowReassignModal(true)} className="gap-1.5">
-                    <UserCheck size={13} /> Reassign
+                  <Button variant="secondary" onClick={() => setShowResendConfirm(true)} className="gap-1.5 justify-center">
+                    <Send size={14} /> Send reminder
                   </Button>
-                  <Button variant="secondary" size="sm" onClick={() => setShowResendConfirm(true)} className="gap-1.5">
-                    <Send size={13} /> Resend Reminder
+                  <Button variant="secondary" onClick={() => setShowReassignModal(true)} className="gap-1.5 justify-center">
+                    <UserCheck size={14} /> Reassign
                   </Button>
                 </>
               )}
             </div>
           )}
-        </div>
+        </section>
 
-        {/* Task sections */}
-        <div>
-          <div className="flex items-center justify-between mb-3">
-            <div>
-              <h2 className="text-xl font-semibold text-text-primary">Submitted Data</h2>
-              <p className="text-base text-text-muted mt-0.5">{tasks.length} task{tasks.length !== 1 ? "s" : ""} · {totalCompleted}/{totalFields} fields completed</p>
-            </div>
-          </div>
-          {tasks.length === 0 ? (
-            <div className="bg-white rounded-xl border border-border p-8 text-center">
-              <p className="text-lg text-text-muted">No tasks configured in the workflow template.</p>
-            </div>
-          ) : (
-            <div className="bg-white rounded-xl border border-border overflow-hidden">
-              {tasks.map((task, i) => (
-                <TaskSection
-                  key={task.id}
-                  task={task}
-                  taskData={submissions[task.id]}
-                  index={i}
-                  total={tasks.length}
-                  reworkComment={reworkComments[task.id]}
-                />
+        {/* Reviewer feedback */}
+        {feedback.length > 0 && (
+          <section className="mt-3 bg-[#FFFBEB] border border-[#FDE68A] rounded-[14px] px-5 sm:px-6 py-4">
+            <p className="flex items-center gap-1.5 text-[13px] font-semibold text-[#B45309]">
+              <MessageSquare size={14} /> Reviewer feedback
+            </p>
+            <ul className="mt-2 space-y-2">
+              {feedback.map(([taskId, comment]) => (
+                <li key={taskId} className="text-[15px] text-text-primary break-words">
+                  {taskNameById[taskId] && <span className="font-semibold">{taskNameById[taskId]}: </span>}
+                  {comment}
+                </li>
               ))}
-            </div>
-          )}
-        </div>
+            </ul>
+          </section>
+        )}
+
+        {/* Instructions */}
+        {job.instructions && (
+          <section className="mt-3 bg-white border border-border rounded-[14px] px-5 sm:px-6 py-4">
+            <p className="text-[13px] text-text-secondary">Instructions</p>
+            <p className="mt-1 text-[15px] text-text-primary leading-relaxed whitespace-pre-wrap">{job.instructions}</p>
+          </section>
+        )}
+
+        {report && (
+          <>
+            <SummaryRibbon tasks={tasks} submissions={submissions} totals={totals} photos={allPhotos} onOpenPhoto={setPhoto} />
+            <FailuresCard tasks={tasks} submissions={submissions} onOpenTask={setOpenTaskId} onOpenPhoto={setPhoto} />
+          </>
+        )}
+
+        <div className="mt-4">{responses}</div>
       </div>
+
+      {openTask && (
+        <TaskDialog
+          task={openTask}
+          taskData={submissions[openTask.id]}
+          reworkComment={reworkComments[openTask.id]}
+          showStatus={surveyed}
+          onClose={() => setOpenTaskId(null)}
+          onOpenPhoto={setPhoto}
+          paused={!!photo}
+        />
+      )}
+
+      <ImageLightbox src={photo} onClose={() => setPhoto(null)} photos={allPhotos} onNavigate={setPhoto} />
 
       {/* Modals */}
       <ConfirmDialog
