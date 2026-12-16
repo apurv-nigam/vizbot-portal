@@ -1,3 +1,4 @@
+import SiteInventoryCard from "@/components/SiteInventoryCard";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
@@ -240,6 +241,7 @@ export default function SiteDetailPage() {
               <InfoPill icon={MapPin} label="Coordinates" value={`${site.latitude.toFixed(4)}, ${site.longitude.toFixed(4)}`} />
             )}
           </div>
+          {site.address && <p className="mt-3 text-base text-text-secondary"><span className="text-text-muted">Address: </span>{site.address}</p>}
         </div>
 
         {/* Stats Row */}
@@ -265,6 +267,8 @@ export default function SiteDetailPage() {
             <p className="text-xs text-text-muted mt-1">Rework</p>
           </div>
         </div>
+
+        <SiteInventoryCard assets={site.assets} remarks={site.remarks} />
 
         {/* Workflow Coverage */}
         {Object.keys(workflowJobs).length > 0 && (
