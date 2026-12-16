@@ -1,6 +1,6 @@
-import { Fragment, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Loader2, CheckCircle2, Send, RotateCcw, UserCheck, MessageSquare } from "lucide-react";
+import { useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { ArrowLeft, Loader2, CheckCircle2, MapPin, Send, RotateCcw, UserCheck, MessageSquare } from "lucide-react";
 import { useJob, useGroup, useReviewJob, useReworkJob, useReassignJob, useResendJob } from "@/lib/queries";
 import ProjectShell from "@/components/ProjectShell";
 import { useUser } from "@/auth/UserProvider";
@@ -139,6 +139,7 @@ export default function JobDetailPage() {
   const heading = m ? m[1] : job.title;
   const code = m ? m[2] : null;
   const taskName = m ? m[3] : null;
+  const siteLabel = m ? [heading, code].filter(Boolean).join(" ") : job.site_name;
 
   // Reviewer feedback, by task. Feedback can point at a task the workflow no longer has, so list it all here.
   const taskNameById = Object.fromEntries(tasks.map((t) => [t.id, t.name]));
@@ -192,16 +193,19 @@ export default function JobDetailPage() {
         {/* Header: who, when, and what to do with it, in one band */}
         <section className="bg-white border border-border rounded-[14px] px-5 sm:px-6 py-4 flex flex-wrap items-center gap-x-8 gap-y-4">
           <div className="min-w-0 flex-1 basis-[260px]">
+            {/* The job, named after its workflow, then the site it was done at */}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-              <h1 className="text-[22px] font-semibold tracking-[-0.3px] text-text-primary leading-tight">
-                {/* Wrap only at spaces, never inside names like "Tower-2" or codes like "CH-002" */}
-                {[...(heading || "").split(" "), ...(code ? [code] : [])].map((word, i) => (
-                  <Fragment key={i}>{i > 0 && " "}<span className="whitespace-nowrap">{word}</span></Fragment>
-                ))}
-              </h1>
+              <h1 className="text-[22px] font-semibold tracking-[-0.3px] text-text-primary leading-tight break-words">{taskName || job.title}</h1>
               <span className="px-2.5 py-0.5 rounded-full text-[13px] font-semibold" style={{ color: sc.color, background: sc.bg }}>{sc.label}</span>
             </div>
-            {taskName && <p className="mt-1 text-[14px] text-text-secondary">{taskName}</p>}
+            {siteLabel && (
+              <p className="mt-1.5 flex items-center gap-1.5 text-[20px] leading-tight font-semibold text-text-primary">
+                <MapPin size={18} className="shrink-0 text-text-secondary" />
+                {job.site_id && projectId
+                  ? <Link to={`${basePath}/sites/${job.site_id}`} title="Open this site" className="hover:text-accent hover:underline">{siteLabel}</Link>
+                  : <span>{siteLabel}</span>}
+              </p>
+            )}
             {job.rework_count > 0 && (
               <p className="mt-1.5 inline-flex items-center gap-1.5 text-[13px] font-medium text-[#B45309]">
                 <RotateCcw size={13} /> Sent back for rework {job.rework_count} time{job.rework_count !== 1 ? "s" : ""}
