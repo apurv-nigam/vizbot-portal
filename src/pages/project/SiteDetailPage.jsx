@@ -13,6 +13,7 @@ import { STATUS_CONFIG } from "@/lib/constants";
 import ProjectShell from "@/components/ProjectShell";
 import { Button } from "@/components/ui/button";
 import SiteFormModal from "@/components/SiteFormModal";
+import SiteInventoryModal from "@/components/SiteInventoryModal";
 
 const STATUS_ICONS = {
   pending: Circle,
@@ -134,6 +135,7 @@ export default function SiteDetailPage() {
   const { data: project } = useGroup(projectId);
   const { data: allSites = [] } = useSites();
   const [editing, setEditing] = useState(false);
+  const [editingInventory, setEditingInventory] = useState(false);
   const { data: jobsData, isLoading: jobsLoading } = useJobs({ site_id: siteId, limit: 200 });
   const jobs = jobsData?.items || [];
   const { data: workflows = [] } = useWorkflows({ project_id: projectId });
@@ -268,7 +270,7 @@ export default function SiteDetailPage() {
           </div>
         </div>
 
-        <SiteInventoryCard assets={site.assets} remarks={site.remarks} />
+        <SiteInventoryCard assets={site.assets} remarks={site.remarks} onEdit={can.manageSites(vizUser) ? () => setEditingInventory(true) : undefined} />
 
         {/* Workflow Coverage */}
         {Object.keys(workflowJobs).length > 0 && (
@@ -386,6 +388,7 @@ export default function SiteDetailPage() {
           )}
         </div>
       </div>
+      <SiteInventoryModal open={editingInventory} onClose={() => setEditingInventory(false)} site={site} />
       <SiteFormModal open={editing} onClose={() => setEditing(false)} site={site} sites={allSites} opcos={project?.opcos || []} />
     </ProjectShell>
   );

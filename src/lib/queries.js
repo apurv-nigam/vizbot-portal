@@ -334,6 +334,48 @@ export function useUpdateSite(siteId) {
   });
 }
 
+// The organization's equipment list. A site's inventory is picked from it.
+export function useAssetTypes(enabled = true) {
+  const authFetch = useAuthFetch();
+  return useQuery({
+    queryKey: ["asset-types"],
+    queryFn: () => authFetch("/api/v1/sites/asset-types"),
+    select: (data) => (Array.isArray(data) ? data : []),
+    enabled,
+  });
+}
+
+export function useCreateAssetType() {
+  const authFetch = useAuthFetch();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body) => authFetch("/api/v1/sites/asset-types", { method: "POST", body }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["asset-types"] }),
+  });
+}
+
+export function useDeleteAssetType() {
+  const authFetch = useAuthFetch();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id) => authFetch(`/api/v1/sites/asset-types/${id}`, { method: "DELETE" }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["asset-types"] }),
+  });
+}
+
+// Saves a site's whole equipment list (and its address and remarks) in one go.
+export function useSaveSiteInventory(siteId) {
+  const authFetch = useAuthFetch();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body) => authFetch(`/api/v1/sites/${siteId}/inventory`, { method: "PUT", body }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["sites"] });
+      qc.invalidateQueries({ queryKey: ["asset-types"] });
+    },
+  });
+}
+
 export function useDeleteSite(siteId) {
   const authFetch = useAuthFetch();
   const qc = useQueryClient();
