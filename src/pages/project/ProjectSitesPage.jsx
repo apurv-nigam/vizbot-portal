@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Search, Loader2, MapPin, User, ChevronDown, Hash, Building2, ExternalLink, Plus } from "lucide-react";
 import { useSites, useGroups, useGroup, useTransferSite, useSearchMembers } from "@/lib/queries";
@@ -10,6 +10,9 @@ import { useUser } from "@/auth/UserProvider";
 import { can } from "@/lib/permissions";
 import { getDescendantIds } from "@/lib/constants";
 import ProjectShell from "@/components/ProjectShell";
+
+// The map library is large; load it only when this page is opened.
+const SitesMap = lazy(() => import("@/components/SitesMap"));
 import { Button } from "@/components/ui/button";
 import SiteFormModal from "@/components/SiteFormModal";
 
@@ -325,6 +328,13 @@ export default function ProjectSitesPage() {
           )}
           <span className="text-base text-text-muted ml-auto">{filtered.length} results</span>
         </div>
+
+        {/* The sites in view, on a map */}
+        {!isLoading && filtered.length > 0 && (
+          <Suspense fallback={<div className="mb-4 h-[300px] sm:h-[420px] bg-white border border-border rounded-[14px]" />}>
+            <SitesMap sites={filtered} onOpenSite={(siteId) => navigate(`/projects/${projectId}/sites/${siteId}`)} />
+          </Suspense>
+        )}
 
         {/* Site cards */}
         {isLoading ? (
