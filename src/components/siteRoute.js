@@ -1,4 +1,4 @@
-// Helpers for getting the route between two sites from the sites map, in Google Maps.
+// Helpers for the route between two sites on the sites map.
 
 const point = (s) => `${s.latitude},${s.longitude}`;
 
@@ -7,6 +7,20 @@ export function directionsUrl(to, from) {
   const q = new URLSearchParams({ api: "1", destination: point(to), travelmode: "driving" });
   if (from) q.set("origin", point(from));
   return `https://www.google.com/maps/dir/?${q}`;
+}
+
+/** Straight-line distance in km (haversine); only used when the road route cannot be fetched. */
+export function straightKm(a, b) {
+  const rad = (d) => (d * Math.PI) / 180;
+  const h = Math.sin(rad(b.latitude - a.latitude) / 2) ** 2
+    + Math.cos(rad(a.latitude)) * Math.cos(rad(b.latitude)) * Math.sin(rad(b.longitude - a.longitude) / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.sqrt(h));
+}
+
+export const formatKm = (km) => (km >= 100 ? `${Math.round(km)} km` : `${km.toFixed(1)} km`);
+export function formatTime(minutes) {
+  const m = Math.max(1, Math.round(minutes));
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
 }
 
 const norm = (text) => String(text ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");

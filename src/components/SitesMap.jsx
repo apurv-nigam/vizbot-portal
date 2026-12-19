@@ -1,29 +1,31 @@
 import { useEffect, useRef, useState } from "react";
-import { ExternalLink, X } from "lucide-react";
-import L from "leaflet";
-import "leaflet/dist/leaflet.css";
-import { directionsUrl, searchSites } from "@/components/siteRoute";
+import { ExternalLink, Loader2, X } from "lucide-react";
+import { fetchGoogleRoute, loadGoogleMaps } from "@/lib/googleMaps";
+import { directionsUrl, formatKm, formatTime, searchSites, straightKm } from "@/components/siteRoute";
 
 const COLORS = { indoor: "#7C3AED", outdoor: "#2563EB", other: "#64748B" };
-const ROUTE_COLOR = "#EA580C";
-// Extra room at the top so the route panel does not cover either site.
-const ROUTE_FIT = { paddingTopLeft: [45, 135], paddingBottomRight: [45, 40], maxZoom: 13 };
+const ROUTE_COLOR = "#1A73E8";
+const END_RING = "#EA580C";
+// Extra room at the top so the route panel does not cover an end of the route.
+const ROUTE_PADDING = { top: 140, left: 45, right: 45, bottom: 40 };
 const kind = (site) => (/indoor/i.test(site.site_type || "") ? "indoor" : /outdoor/i.test(site.site_type || "") ? "outdoor" : "other");
 const hasCoords = (s) => Number.isFinite(s.latitude) && Number.isFinite(s.longitude) && !(s.latitude === 0 && s.longitude === 0);
+const position = (s) => ({ lat: s.latitude, lng: s.longitude });
+const title = (s) => `${s.name}${s.code ? ` (${s.code})` : ""}`;
 
 const esc = (text) => String(text ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-const LINK = "display:block;margin-top:7px;padding:0;border:0;background:none;color:#3B6FC0;font-weight:600;font-size:13px;cursor:pointer;text-align:left;text-decoration:none";
+const LINK = "display:block;margin-top:7px;padding:0;border:0;background:none;color:#3B6FC0;font-weight:600;font-size:13px;font-family:inherit;cursor:pointer;text-align:left;text-decoration:none";
 
 // `from` is the starting site while the person is choosing where to route to.
-function popupHtml(s, from) {
+function cardHtml(s, from) {
   const pickable = from && from.id !== s.id;
-  return `<div style="min-width:190px">
-     <p style="margin:0;font-weight:600;font-size:14px">${esc(s.name)}</p>
+  return `<div style="min-width:190px;padding:2px 4px 4px;font-family:'DM Sans',sans-serif">
+     <p style="margin:0;font-weight:600;font-size:14px;color:#1A1A1A">${esc(s.name)}</p>
      <p style="margin:2px 0 0;font-size:12.5px;color:#64748B">${[s.code, s.site_type].filter(Boolean).map(esc).join(" · ")}</p>
      <p style="margin:2px 0 4px;font-size:12.5px;color:#64748B">${[s.district, s.state].filter(Boolean).map(esc).join(", ")}</p>
      ${pickable
-       ? `<a href="${esc(directionsUrl(s, from))}" target="_blank" rel="noopener noreferrer" data-to="${esc(s.id)}" style="${LINK}">Show route from ${esc(from.name)} in Google Maps</a>`
+       ? `<button type="button" data-to="${esc(s.id)}" style="${LINK}">Show route from ${esc(from.name)}</button>`
        : `<button type="button" data-from="${esc(s.id)}" style="${LINK}">Route to another site</button>
           <a href="${esc(directionsUrl(s))}" target="_blank" rel="noopener noreferrer" style="${LINK}">Directions from my location</a>`}
      <button type="button" data-site="${esc(s.id)}" style="${LINK}">Open site</button>
@@ -67,115 +69,160 @@ function SitePicker({ sites, onPick }) {
 }
 
 /**
- * The given sites as dots on a map. The map moves to fit them whenever the list changes,
+ * The given sites as dots on a Google map. The map moves to fit them whenever the list changes,
  * so picking a circle or typing in the search shows just those sites.
  *
  * A dot's card can start a route: choose "Route to another site", then type the other site's
- * name or code (searched in `routeSites`, default: the sites shown) or click its dot. The route
- * opens in Google Maps in a new tab; the map here only marks the two sites.
+ * name or code (searched in `routeSites`, default: the sites shown) or click its dot. Google's
+ * driving route is drawn on the map with its distance and driving time.
  */
 export default function SitesMap({ sites, routeSites, onOpenSite }) {
   const el = useRef(null);
-  const map = useRef(null);
-  const layer = useRef(null);
-  const routeLayer = useRef(null);
+  const g = useRef(null); // { maps, map, card } once Google Maps has loaded
   const markers = useRef(new Map());
+  const routeShapes = useRef([]);
   const open = useRef(onOpenSite);
-  const [fromId, setFromId] = useState(null);
-  const [toId, setToId] = useState(null);
   const fromRef = useRef(null);
   const zoomedOnRoute = useRef(false);
+  const [status, setStatus] = useState("loading"); // "loading" | "ready" | "failed"
+  const [fromId, setFromId] = useState(null);
+  const [toId, setToId] = useState(null);
+  // { status: "loading" | "ok" | "failed", km, minutes } for the route between the two chosen sites.
+  const [route, setRoute] = useState(null);
   useEffect(() => { open.current = onOpenSite; });
 
   useEffect(() => {
-    map.current = L.map(el.current, { scrollWheelZoom: false, zoomSnap: 0.25 }).setView([22.5, 79], 5);
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 18,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    }).addTo(map.current);
-    routeLayer.current = L.layerGroup().addTo(map.current);
-    layer.current = L.layerGroup().addTo(map.current);
-    // Scrolling the page should not zoom the map by accident; a click inside turns wheel zoom on.
-    map.current.on("click", () => map.current.scrollWheelZoom.enable());
-    map.current.on("mouseout", () => map.current.scrollWheelZoom.disable());
-    return () => { map.current.remove(); map.current = null; };
+    let gone = false;
+    // Google calls this when it refuses the key (wrong website, billing off, API not enabled).
+    window.gm_authFailure = () => { if (!gone) setStatus("failed"); };
+    loadGoogleMaps().then((maps) => {
+      if (gone) return;
+      const map = new maps.Map(el.current, {
+        center: { lat: 22.5, lng: 79 }, zoom: 5,
+        // Scrolling the page must not zoom the map by accident: Ctrl + scroll, or two fingers on a phone.
+        gestureHandling: "cooperative",
+        clickableIcons: false, streetViewControl: false, fullscreenControl: false,
+        mapTypeControlOptions: { position: maps.ControlPosition.TOP_RIGHT },
+      });
+      g.current = { maps, map, card: new maps.InfoWindow({ headerDisabled: true }) };
+      setStatus("ready");
+    }).catch(() => { if (!gone) setStatus("failed"); });
+    return () => { gone = true; g.current = null; };
   }, []);
 
   const located = sites.filter(hasCoords);
-  const key = located.map((s) => `${s.id}:${s.latitude}:${s.longitude}:${s.site_type}:${s.name}`).join("|");
+  const key = located.map((s) => `${s.id}:${s.latitude}:${s.longitude}:${s.site_type}:${s.name}:${s.code}`).join("|");
   const searchable = (routeSites || sites).filter(hasCoords);
 
   // The start must be on the map; the destination may be any site that can be searched.
   const from = located.find((s) => s.id === fromId) || null;
   const to = (from && searchable.find((s) => s.id === toId && s.id !== from.id)) || null;
 
-  // Move the map so every listed site is in view.
+  const dot = (s, highlighted) => ({
+    path: g.current.maps.SymbolPath.CIRCLE,
+    scale: highlighted ? 10 : 7.5,
+    fillColor: COLORS[kind(s)], fillOpacity: 1,
+    strokeColor: highlighted ? END_RING : "#fff", strokeWeight: highlighted ? 4 : 2,
+  });
+
+  // Move the map so every listed site is in view, without zooming in too far on one or two sites.
   const fitAll = () => {
-    if (!map.current) return;
-    if (located.length === 1) map.current.setView([located[0].latitude, located[0].longitude], 11);
-    else if (located.length > 1) map.current.fitBounds(L.latLngBounds(located.map((s) => [s.latitude, s.longitude])), { padding: [30, 30], maxZoom: 12 });
+    if (!g.current || located.length === 0) return;
+    const { maps, map } = g.current;
+    if (located.length === 1) { map.setCenter(position(located[0])); map.setZoom(11); return; }
+    const bounds = new maps.LatLngBounds();
+    located.forEach((s) => bounds.extend(position(s)));
+    maps.event.addListenerOnce(map, "idle", () => { if (map.getZoom() > 12) map.setZoom(12); });
+    map.fitBounds(bounds, 40);
   };
 
+  // One dot per site. Clicking it opens its card.
   useEffect(() => {
-    if (!map.current) return;
-    layer.current.clearLayers();
+    if (status !== "ready") return;
+    const { maps, map, card } = g.current;
+    card.close();
+    for (const marker of markers.current.values()) marker.setMap(null);
     markers.current.clear();
     for (const s of located) {
-      const marker = L.circleMarker([s.latitude, s.longitude], {
-        radius: 7, weight: 2, color: "#fff", fillColor: COLORS[kind(s)], fillOpacity: 1,
+      // Not "optimized", so each dot is a real element that screen readers and tests can find by its title.
+      const marker = new maps.Marker({ map, position: position(s), title: title(s), icon: dot(s, false), optimized: false });
+      marker.addListener("click", () => {
+        // Built when the card opens, so it reflects whether a starting site is being routed from.
+        card.setContent(cardHtml(s, fromRef.current));
+        card.open({ map, anchor: marker });
       });
-      marker.bindTooltip(`${esc(s.name)}${s.code ? ` (${esc(s.code)})` : ""}`, { direction: "top", offset: [0, -6] });
-      // Built when the card opens, so it reflects whether a starting site is being routed from.
-      marker.bindPopup(() => popupHtml(s, fromRef.current), { closeButton: false });
       markers.current.set(s.id, marker);
-      marker.addTo(layer.current);
     }
     fitAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [status, key]);
 
   // Ring the two ends of the route so they stand out from the other dots.
   useEffect(() => {
     fromRef.current = to ? null : from;
-    for (const [id, marker] of markers.current) {
-      const on = id === from?.id || id === to?.id;
-      marker.setStyle({ radius: on ? 10 : 7, weight: on ? 4 : 2, color: on ? ROUTE_COLOR : "#fff" });
-      if (on) marker.bringToFront();
+    if (status !== "ready") return;
+    for (const s of located) {
+      const on = s.id === from?.id || s.id === to?.id;
+      const marker = markers.current.get(s.id);
+      marker?.setIcon(dot(s, on));
+      marker?.setZIndex(on ? 1000 : null);
     }
-  }, [from, to, key]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, from, to, key]);
 
-  // Mark the two chosen sites: join them with a dashed line and bring both into view.
+  // Fetch and draw the route whenever both ends are chosen.
   useEffect(() => {
-    routeLayer.current?.clearLayers();
+    if (status !== "ready") return;
+    const { maps, map, card } = g.current;
+    routeShapes.current.forEach((shape) => shape.setMap(null));
+    routeShapes.current = [];
+    const keep = (shape) => { routeShapes.current.push(shape); return shape; };
     if (!from || !to) {
-      if (zoomedOnRoute.current) {
-        zoomedOnRoute.current = false;
-        // A zoom that is still animating would win over this one, so wait for it to finish first.
-        if (map.current._animatingZoom) map.current.once("zoomend", () => fitAll());
-        else fitAll();
-      }
+      // Leaving a route: go back to showing all the sites.
+      if (zoomedOnRoute.current) { zoomedOnRoute.current = false; fitAll(); }
+      setRoute(null);
       return;
     }
     zoomedOnRoute.current = true;
-    const ends = [[from.latitude, from.longitude], [to.latitude, to.longitude]];
+    card.close();
     // A destination outside the current list has no dot yet, so give it one.
     if (!markers.current.has(to.id)) {
-      L.circleMarker(ends[1], { radius: 10, weight: 4, color: ROUTE_COLOR, fillColor: COLORS[kind(to)], fillOpacity: 1 })
-        .bindTooltip(`${esc(to.name)}${to.code ? ` (${esc(to.code)})` : ""}`, { direction: "top", offset: [0, -8] })
-        .addTo(routeLayer.current);
+      keep(new maps.Marker({ map, position: position(to), title: title(to), icon: dot(to, true), zIndex: 1000, optimized: false }));
     }
-    L.polyline(ends, { color: ROUTE_COLOR, weight: 3, dashArray: "6 8", interactive: false, className: "site-route-link" }).addTo(routeLayer.current);
-    map.current.closePopup();
-    map.current.fitBounds(L.latLngBounds(ends), ROUTE_FIT);
+    const fit = (points) => {
+      const bounds = new maps.LatLngBounds();
+      points.forEach((p) => bounds.extend(p));
+      map.fitBounds(bounds, ROUTE_PADDING);
+    };
+    const ends = [position(from), position(to)];
+    fit(ends);
+    setRoute({ status: "loading" });
+    const abort = new AbortController();
+    fetchGoogleRoute(from, to, abort.signal).then((r) => {
+      if (abort.signal.aborted) return;
+      keep(new maps.Polyline({ map, path: r.line, strokeColor: "#fff", strokeWeight: 9, strokeOpacity: 0.9, clickable: false, zIndex: 1 }));
+      keep(new maps.Polyline({ map, path: r.line, strokeColor: ROUTE_COLOR, strokeWeight: 5, strokeOpacity: 1, clickable: false, zIndex: 2 }));
+      fit(r.line);
+      setRoute({ status: "ok", km: r.km, minutes: r.minutes });
+    }).catch((err) => {
+      if (err.name === "AbortError" || abort.signal.aborted) return;
+      // No road route: join the two sites with a dashed straight line instead.
+      keep(new maps.Polyline({
+        map, path: ends, strokeOpacity: 0, clickable: false,
+        icons: [{ icon: { path: "M 0,-1 0,1", strokeColor: END_RING, strokeOpacity: 1, scale: 3 }, offset: "0", repeat: "14px" }],
+      }));
+      setRoute({ status: "failed", km: straightKm(from, to) });
+    });
+    return () => abort.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [from?.id, to?.id, from?.latitude, from?.longitude, to?.latitude, to?.longitude]);
+  }, [status, from?.id, to?.id, from?.latitude, from?.longitude, to?.latitude, to?.longitude]);
 
-  // The buttons live inside Leaflet popups, outside React.
+  // The buttons live inside the map's site card, outside React.
   useEffect(() => {
     const node = el.current;
     const onClick = (e) => {
       const pick = (attr) => e.target.closest?.(`[data-${attr}]`)?.dataset[attr];
-      if (pick("from")) { setFromId(pick("from")); setToId(null); map.current.closePopup(); }
+      if (pick("from")) { setFromId(pick("from")); setToId(null); g.current?.card.close(); }
       else if (pick("to")) setToId(pick("to"));
       else if (pick("site")) open.current?.(pick("site"));
     };
@@ -183,12 +230,7 @@ export default function SitesMap({ sites, routeSites, onOpenSite }) {
     return () => node.removeEventListener("click", onClick);
   }, []);
 
-  const stop = () => { setFromId(null); setToId(null); map.current?.closePopup(); };
-  // Picking from the search opens the route straight away (allowed by browsers because it follows a click or Enter).
-  const pickFromSearch = (site) => {
-    setToId(site.id);
-    window.open(directionsUrl(site, from), "_blank", "noopener,noreferrer");
-  };
+  const stop = () => { setFromId(null); setToId(null); g.current?.card.close(); };
 
   const missing = sites.length - located.length;
   const counts = located.reduce((c, s) => ({ ...c, [kind(s)]: (c[kind(s)] || 0) + 1 }), {});
@@ -197,9 +239,15 @@ export default function SitesMap({ sites, routeSites, onOpenSite }) {
   return (
     <section aria-label="Sites map" className="mb-4 bg-white border border-border rounded-[14px] overflow-hidden">
       <div className="relative">
-        <div ref={el} className="h-[340px] sm:h-[420px] z-0" />
-        {from && (
-          <div role="group" aria-label="Route" className="absolute z-10 top-2.5 left-[54px] right-2.5 sm:right-auto sm:w-[340px] px-3 py-2.5 rounded-[12px] bg-white border border-border shadow-[0_6px_20px_rgba(0,0,0,0.14)]">
+        <div ref={el} className="h-[340px] sm:h-[420px] z-0 bg-canvas" />
+        {status === "loading" && (
+          <p className="absolute inset-0 flex items-center justify-center gap-2 text-[14px] text-text-muted pointer-events-none"><Loader2 size={15} className="animate-spin" /> Loading the map…</p>
+        )}
+        {status === "failed" && (
+          <p role="alert" className="absolute inset-0 z-10 flex items-center justify-center px-6 text-center text-[14px] text-text-secondary bg-canvas">Could not load Google Maps. Check your connection and reload the page.</p>
+        )}
+        {status === "ready" && from && (
+          <div role="group" aria-label="Route" className="absolute z-10 top-2.5 left-2.5 right-2.5 sm:right-auto sm:w-[340px] px-3 py-2.5 rounded-[12px] bg-white border border-border shadow-[0_6px_20px_rgba(0,0,0,0.14)]">
             <div className="flex items-start gap-2">
               <p className="flex-1 min-w-0 text-[14px] leading-snug text-text-primary break-words">
                 {to ? <><b className="font-semibold">{from.name}</b> to <b className="font-semibold">{to.name}</b></> : <>Route from <b className="font-semibold">{from.name}</b> to…</>}
@@ -208,18 +256,26 @@ export default function SitesMap({ sites, routeSites, onOpenSite }) {
             </div>
             {!to && (
               <>
-                <SitePicker sites={searchable.filter((s) => s.id !== from.id)} onPick={pickFromSearch} />
+                <SitePicker sites={searchable.filter((s) => s.id !== from.id)} onPick={(s) => setToId(s.id)} />
                 <p className="mt-1.5 text-[12.5px] text-text-muted">Or click the other site on the map.</p>
               </>
             )}
             {to && (
-              <>
-                <p className="mt-1 text-[13px] text-text-secondary">The route, distance and driving time open in Google Maps in a new tab.</p>
+              <div aria-live="polite">
+                {route?.status === "loading" && <p className="mt-1 flex items-center gap-1.5 text-[13px] text-text-muted"><Loader2 size={13} className="animate-spin" /> Finding the road route…</p>}
+                {route?.status === "ok" && (
+                  <p className="mt-1 text-[13px] text-text-secondary">
+                    <span className="text-[18px] font-bold tracking-[-0.3px] text-text-primary">{formatKm(route.km)}</span> by road, about {formatTime(route.minutes)} driving
+                  </p>
+                )}
+                {route?.status === "failed" && (
+                  <p className="mt-1 text-[13px] text-text-secondary">Could not get the road route. Straight-line distance is <b className="font-semibold text-text-primary">{formatKm(route.km)}</b>; the road will be longer.</p>
+                )}
                 <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] font-semibold">
-                  <a href={directionsUrl(to, from)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[#3B6FC0] hover:underline">Show route in Google Maps <ExternalLink size={12} /></a>
+                  <a href={directionsUrl(to, from)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[#3B6FC0] hover:underline">Open in Google Maps <ExternalLink size={12} /></a>
                   <button type="button" onClick={() => setToId(null)} className="text-[#3B6FC0] hover:underline cursor-pointer">Change site</button>
                 </div>
-              </>
+              </div>
             )}
           </div>
         )}
