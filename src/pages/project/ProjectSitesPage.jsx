@@ -332,7 +332,7 @@ export default function ProjectSitesPage() {
         {/* The sites in view, on a map */}
         {!isLoading && filtered.length > 0 && (
           <Suspense fallback={<div className="mb-4 h-[300px] sm:h-[420px] bg-white border border-border rounded-[14px]" />}>
-            <SitesMap sites={filtered} onOpenSite={(siteId) => navigate(`/projects/${projectId}/sites/${siteId}`)} />
+            <SitesMap sites={filtered} routeSites={projectSites} onOpenSite={(siteId) => navigate(`/projects/${projectId}/sites/${siteId}`)} />
           </Suspense>
         )}
 
