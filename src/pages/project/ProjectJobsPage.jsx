@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   Plus, Search, Loader2, ChevronDown, Briefcase, RotateCcw,
-  User, MapPin, Calendar, CheckCircle2, Clock, Circle, Eye, AlertTriangle, X,
+  User, MapPin, Calendar, CheckCircle2, Clock, Circle, Eye, AlertTriangle, X, Trash2,
 } from "lucide-react";
 import { useJobsInfinite, useWorkflows, useGroup, useGroups } from "@/lib/queries";
 import { useUser } from "@/auth/UserProvider";
@@ -10,6 +10,7 @@ import { can, getMyGroupRole } from "@/lib/permissions";
 import { STATUS_OPTIONS } from "@/lib/constants";
 import ProjectShell from "@/components/ProjectShell";
 import JobCard from "@/components/JobCard";
+import DeleteJobsDialog from "@/components/JobActions/DeleteJobsDialog";
 import { Button } from "@/components/ui/button";
 
 export default function ProjectJobsPage() {
@@ -23,6 +24,10 @@ export default function ProjectJobsPage() {
   const [statusFilter, setStatusFilter] = useState("");
   const [workflowFilter, setWorkflowFilter] = useState("");
   const sentinelRef = useRef(null);
+  const canDelete = can.deleteJobs(vizUser);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [notice, setNotice] = useState(null);
 
   // Optional ?group_id= narrows the list to one circle/zone/cluster (e.g. from the Overview circle cards)
   const [searchParams, setSearchParams] = useSearchParams();
@@ -62,6 +67,11 @@ export default function ProjectJobsPage() {
     const q = search.toLowerCase();
     return (j.title || "").toLowerCase().includes(q) || (j.site_name || "").toLowerCase().includes(q) || (j.assigned_to_name || "").toLowerCase().includes(q);
   });
+
+  // Only jobs still in the list count as selected (filters, search and deletes can remove them).
+  const selected = filtered.filter((j) => selectedIds.includes(j.id));
+  const allSelected = filtered.length > 0 && selected.length === filtered.length;
+  const toggle = (id) => setSelectedIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
 
   return (
     <ProjectShell>
@@ -109,8 +119,30 @@ export default function ProjectJobsPage() {
           {(search || statusFilter || workflowFilter) && (
             <button onClick={() => { setSearch(""); setStatusFilter(""); setWorkflowFilter(""); }} className="text-base text-text-muted hover:text-text-secondary cursor-pointer">Clear filters</button>
           )}
+          {canDelete && filtered.length > 0 && (
+            <Button variant="secondary" size="sm" onClick={() => setSelectedIds(allSelected ? [] : filtered.map((j) => j.id))}>
+              {allSelected ? "Deselect all" : hasNextPage ? `Select the ${filtered.length} shown` : "Select all"}
+            </Button>
+          )}
           <span className="text-base text-text-muted ml-auto">{filtered.length} results</span>
         </div>
+
+        {notice && (
+          <div role="status" className="mb-3 flex items-center gap-2 bg-[#ECFDF5] border border-[#16A34A]/20 text-[#15803D] rounded-[10px] px-4 py-2.5 text-[14px] font-medium">
+            <CheckCircle2 size={15} /> {notice}
+          </div>
+        )}
+
+        {/* Appears once jobs are ticked; stays in view while scrolling a long list */}
+        {canDelete && selected.length > 0 && (
+          <div role="region" aria-label="Selected jobs" className="sticky top-2 z-20 mb-3 flex flex-wrap items-center gap-3 bg-[#1E293B] text-white rounded-[12px] pl-4 pr-2.5 py-2 shadow-[0_8px_24px_rgba(15,23,42,0.25)]">
+            <span className="text-[14px] font-medium">{selected.length} job{selected.length !== 1 ? "s" : ""} selected</span>
+            <button onClick={() => setSelectedIds([])} className="text-[14px] text-white/70 hover:text-white cursor-pointer">Clear</button>
+            <Button variant="destructive" size="sm" className="gap-1.5 ml-auto" onClick={() => setConfirmDelete(true)}>
+              <Trash2 size={13} /> Delete
+            </Button>
+          </div>
+        )}
 
         {/* Content */}
         {isLoading ? (
@@ -124,12 +156,23 @@ export default function ProjectJobsPage() {
           <>
             <div className="space-y-2">
               {filtered.map((job, i) => (
-                <div key={job.id} ref={i === filtered.length - 5 ? sentinelRef : undefined}>
-                  <JobCard
-                    job={job}
+                <div key={job.id} ref={i === filtered.length - 5 ? sentinelRef : undefined} className="flex items-stretch gap-2">
+                  {canDelete && (
+                    <label className={`w-11 shrink-0 flex items-center justify-center rounded-[14px] border cursor-pointer transition-colors ${selectedIds.includes(job.id) ? "bg-accent-light border-accent" : "bg-white border-border hover:border-border-hover"}`}>
+                      <input
+                        type="checkbox" aria-label={`Select ${job.title}`}
+                        checked={selectedIds.includes(job.id)} onChange={() => toggle(job.id)}
+                        className="w-[18px] h-[18px] cursor-pointer accent-[var(--color-accent)]"
+                      />
+                    </label>
+                  )}
+                  <div className="flex-1 min-w-0">
+                    <JobCard
+                      job={job}
                       workflowName={workflowNameById[job.workflow_id]}
-                    onClick={() => navigate(`/projects/${projectId}/jobs/${job.id}`)}
-                  />
+                      onClick={() => navigate(`/projects/${projectId}/jobs/${job.id}`)}
+                    />
+                  </div>
                 </div>
               ))}
             </div>
@@ -144,6 +187,18 @@ export default function ProjectJobsPage() {
           </>
         )}
       </div>
+
+      <DeleteJobsDialog
+        open={confirmDelete}
+        jobs={selected}
+        onClose={() => setConfirmDelete(false)}
+        onDeleted={(count) => {
+          setConfirmDelete(false);
+          setSelectedIds([]);
+          setNotice(`${count} job${count !== 1 ? "s" : ""} deleted`);
+          setTimeout(() => setNotice(null), 4000);
+        }}
+      />
     </ProjectShell>
   );
 }

@@ -47,6 +47,9 @@ function createJob(user, groupRole) { return isOrgAdminOrAbove(user) || groupRol
 /** Review, rework, reassign, resend jobs — org admin or group admin */
 function manageJobs(user, groupRole) { return isOrgAdminOrAbove(user) || groupRole === "admin"; }
 
+/** Delete jobs — org owner or admin only (the API enforces the same) */
+function deleteJobs(user) { return isOrgAdminOrAbove(user); }
+
 // ── Project-level permissions ──
 // Project roles: "admin" (manages project/groups) or "surveyor" (field worker).
 // Groups have no separate roles — members inherit their project role.
@@ -102,6 +105,7 @@ export const can = {
   manageSites,
   createJob,
   manageJobs,
+  deleteJobs,
 
   // Group-level
   manageGroupMembers,

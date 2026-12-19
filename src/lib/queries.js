@@ -468,6 +468,19 @@ export function useResendJob(jobId) {
   });
 }
 
+// Deletes the given jobs (org owners and admins only). Resolves with { deleted: <count> }.
+export function useDeleteJobs() {
+  const authFetch = useAuthFetch();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (jobIds) => authFetch("/api/v1/jobs/bulk-delete", { method: "POST", body: { job_ids: jobIds } }),
+    onSuccess: (_data, jobIds) => {
+      jobIds.forEach((id) => qc.removeQueries({ queryKey: queryKeys.job(id) }));
+      qc.invalidateQueries({ queryKey: ["jobs"] });
+    },
+  });
+}
+
 // ── Org ──
 export function useUpdateProfile() {
   const authFetch = useAuthFetch();

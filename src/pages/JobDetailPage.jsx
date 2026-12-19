@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Loader2, CheckCircle2, MapPin, Send, RotateCcw, UserCheck, MessageSquare } from "lucide-react";
+import { ArrowLeft, Loader2, CheckCircle2, MapPin, Send, RotateCcw, UserCheck, MessageSquare, Trash2 } from "lucide-react";
 import { useJob, useGroup, useReviewJob, useReworkJob, useReassignJob, useResendJob } from "@/lib/queries";
 import ProjectShell from "@/components/ProjectShell";
 import { useUser } from "@/auth/UserProvider";
@@ -13,6 +13,7 @@ import { FailuresCard, ImageLightbox, SummaryRibbon } from "@/components/JobActi
 import { fieldPhotos, proofPhotos, taskStatus } from "@/components/JobActions/answers";
 import ReworkModal from "@/components/JobActions/ReworkModal";
 import ReassignModal from "@/components/JobActions/ReassignModal";
+import DeleteJobsDialog from "@/components/JobActions/DeleteJobsDialog";
 
 // Job titles are usually generated as "Site name (CODE) — Workflow name".
 const TITLE_PATTERN = /^(.+?)\s*(\([^)]+\))\s*[—–-]\s*(.+)$/;
@@ -55,6 +56,7 @@ export default function JobDetailPage() {
   const [showReworkModal, setShowReworkModal] = useState(false);
   const [showReassignModal, setShowReassignModal] = useState(false);
   const [showResendConfirm, setShowResendConfirm] = useState(false);
+  const [showDelete, setShowDelete] = useState(false);
   const [actionSuccess, setActionSuccess] = useState(null);
   const [openTaskId, setOpenTaskId] = useState(null); // the task whose questions and answers are open
   const [photo, setPhoto] = useState(null); // the photo open in the viewer
@@ -177,12 +179,22 @@ export default function JobDetailPage() {
   return (
     <ProjectShell>
       <div className={`${report ? "max-w-[1560px]" : "max-w-[880px]"} mx-auto px-4 sm:px-6 lg:px-8 py-5`}>
-        <button
-          onClick={() => navigate(`${basePath}/jobs`)}
-          className="inline-flex items-center gap-1.5 text-[14px] font-medium text-text-secondary hover:text-text-primary transition-colors cursor-pointer mb-3"
-        >
-          <ArrowLeft size={15} /> Jobs
-        </button>
+        <div className="flex items-center justify-between gap-3 mb-3">
+          <button
+            onClick={() => navigate(`${basePath}/jobs`)}
+            className="inline-flex items-center gap-1.5 text-[14px] font-medium text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
+          >
+            <ArrowLeft size={15} /> Jobs
+          </button>
+          {can.deleteJobs(vizUser) && (
+            <button
+              onClick={() => setShowDelete(true)}
+              className="inline-flex items-center gap-1.5 text-[14px] font-medium text-text-muted hover:text-[#DC2626] transition-colors cursor-pointer"
+            >
+              <Trash2 size={14} /> Delete job
+            </button>
+          )}
+        </div>
 
         {actionSuccess && (
           <div role="status" className="mb-4 flex items-center gap-2 bg-[#ECFDF5] border border-[#16A34A]/20 text-[#15803D] rounded-[10px] px-4 py-2.5 text-[14px] font-medium animate-[fadeIn_0.15s_ease-out]">
@@ -313,6 +325,13 @@ export default function JobDetailPage() {
         description="This will send a push notification to the assigned field agent reminding them about this pending job."
         confirmLabel="Send Reminder"
         loading={actionLoading}
+      />
+
+      <DeleteJobsDialog
+        open={showDelete}
+        jobs={[job]}
+        onClose={() => setShowDelete(false)}
+        onDeleted={() => navigate(`${basePath}/jobs`, { replace: true })}
       />
 
       <ReworkModal
