@@ -12,12 +12,12 @@ const navLinks = [
 
 export default function Header() {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { isAuthenticated, loginWithRedirect } = useAuth0();
+  const { isAuthenticated } = useAuth0();
   const navigate = useNavigate();
 
-  const handleLogin = () => loginWithRedirect();
-  const handleSignup = () =>
-    loginWithRedirect({ authorizationParams: { screen_hint: "signup" } });
+  // Accounts are added by an admin, so both buttons lead to sign-in.
+  const handleLogin = () => navigate("/login");
+  const handleSignup = () => navigate("/login");
 
   return (
     <header className="fixed top-0 left-0 right-0 z-50 bg-white/80 backdrop-blur-lg border-b border-border/60">

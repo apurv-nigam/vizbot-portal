@@ -3,7 +3,7 @@ import { useAuth0 } from "@auth0/auth0-react";
 import { Check, AlertCircle, Loader2, Clock, Mail, UserPlus, X, ChevronDown } from "lucide-react";
 import { apiRequest } from "@/lib/api";
 import { useUser } from "@/auth/UserProvider";
-import { useOrg, useUpdateOrg } from "@/lib/queries";
+import { useOrg, useUpdateOrg, useGroups } from "@/lib/queries";
 import { can } from "@/lib/permissions";
 import { ORG_ROLE_CONFIG } from "@/lib/constants";
 import OrgShell from "@/components/OrgShell";
@@ -33,27 +33,39 @@ function RoleBadge({ role }) {
   );
 }
 
-const INVITE_ROLES = [
-  { value: "admin", label: "Admin" },
-  { value: "member", label: "Member" },
+const NEW_USER_ROLES = [
+  { value: "technician", label: "Technician", hint: "Does jobs in the field app on one project" },
+  { value: "manager", label: "Manager", hint: "Creates and assigns jobs on one project" },
+  { value: "admin", label: "Admin", hint: "Manages the whole organization" },
 ];
 
-function InviteModal({ onClose, onSuccess }) {
+function AddUserModal({ onClose, onSuccess }) {
   const { getAccessTokenSilently } = useAuth0();
+  const { data: groups = [] } = useGroups();
+  const projects = groups.filter((g) => !g.parent_id);
+  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState("member");
+  const [role, setRole] = useState("technician");
+  const [projectId, setProjectId] = useState("");
   const [sending, setSending] = useState(false);
   const [feedback, setFeedback] = useState(null);
 
-  async function handleSend() {
-    if (!email.trim()) return;
+  const needsProject = role !== "admin";
+  const project = needsProject ? projectId || (projects.length === 1 ? projects[0].id : "") : "";
+  const ready = name.trim() && email.trim() && (!needsProject || project);
+
+  async function handleAdd() {
+    if (!ready || sending) return;
     setSending(true);
+    setFeedback(null);
     try {
       const token = await getAccessTokenSilently();
-      await apiRequest("/api/v1/org/invite", { token, method: "POST", body: { email: email.trim(), role } });
-      setFeedback({ type: "success", message: `Invitation sent to ${email.trim()}` });
-      setEmail("");
-      setTimeout(() => { onClose(); onSuccess?.(); }, 1500);
+      await apiRequest("/api/v1/org/users", {
+        token, method: "POST",
+        body: { name: name.trim(), email: email.trim(), role, project_id: project || null },
+      });
+      setFeedback({ type: "success", message: `${name.trim()} can now sign in with ${email.trim()}` });
+      setTimeout(() => { onClose(); onSuccess?.(); }, 1800);
     } catch (err) {
       setFeedback({ type: "error", message: err.message });
     } finally {
@@ -61,39 +73,59 @@ function InviteModal({ onClose, onSuccess }) {
     }
   }
 
+  const selectCls = "appearance-none w-full h-[42px] pl-3.5 pr-8 rounded-lg border-[1.5px] border-border bg-white text-lg cursor-pointer outline-none focus:border-accent";
+
   return (
     <>
       <div onClick={onClose} className="fixed inset-0 bg-black/30 z-50 animate-[fadeInOverlay_0.15s_ease-out]" />
       <div className="fixed inset-0 z-50 flex items-center justify-center px-4 pointer-events-none">
-        <div className="bg-white rounded-[14px] border border-border shadow-[0_8px_30px_rgba(0,0,0,0.1)] w-full max-w-[420px] pointer-events-auto animate-[fadeIn_0.2s_ease-out]">
+        <div className="bg-white rounded-[14px] border border-border shadow-[0_8px_30px_rgba(0,0,0,0.1)] w-full max-w-[440px] pointer-events-auto animate-[fadeIn_0.2s_ease-out]">
           <div className="flex items-center justify-between px-6 pt-5 pb-0">
-            <h2 className="text-2xl font-semibold text-text-primary">Invite member</h2>
+            <h2 className="text-2xl font-semibold text-text-primary">Add user</h2>
             <button onClick={onClose} className="p-1 rounded-md text-text-muted hover:text-text-secondary hover:bg-canvas cursor-pointer"><X size={16} /></button>
           </div>
+          <p className="px-6 pt-1 text-md text-text-secondary">They sign in with this email and a code we email them. No invitation to accept.</p>
           <div className="p-6 space-y-4">
             <div>
+              <label className="block text-base font-semibold text-text-secondary mb-1.5">Name</label>
+              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Full name" autoFocus />
+            </div>
+            <div>
               <label className="block text-base font-semibold text-text-secondary mb-1.5">Email address</label>
-              <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="colleague@company.com" onKeyDown={(e) => e.key === "Enter" && handleSend()} />
+              <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@company.com" />
             </div>
             <div>
               <label className="block text-base font-semibold text-text-secondary mb-1.5">Role</label>
               <div className="relative">
-                <select value={role} onChange={(e) => setRole(e.target.value)} className="appearance-none w-full h-[42px] pl-3.5 pr-8 rounded-lg border-[1.5px] border-border bg-white text-lg cursor-pointer outline-none focus:border-accent">
-                  {INVITE_ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+                <select value={role} onChange={(e) => setRole(e.target.value)} className={selectCls}>
+                  {NEW_USER_ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
                 </select>
                 <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
               </div>
+              <p className="mt-1 text-sm text-text-muted">{NEW_USER_ROLES.find((r) => r.value === role)?.hint}</p>
             </div>
+            {needsProject && (
+              <div>
+                <label className="block text-base font-semibold text-text-secondary mb-1.5">Project</label>
+                <div className="relative">
+                  <select value={project} onChange={(e) => setProjectId(e.target.value)} className={selectCls}>
+                    {projects.length !== 1 && <option value="">Choose a project</option>}
+                    {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </select>
+                  <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
+                </div>
+              </div>
+            )}
             {feedback && (
-              <div className={`flex items-center gap-2 rounded-lg px-3 py-2.5 text-md font-medium ${
+              <div className={`flex items-start gap-2 rounded-lg px-3 py-2.5 text-md font-medium ${
                 feedback.type === "success" ? "bg-[#ECFDF5] text-[#16A34A]" : "bg-[#FEF2F2] text-[#DC2626]"
               }`}>
-                {feedback.type === "success" ? <Check size={14} /> : <AlertCircle size={14} />}
+                {feedback.type === "success" ? <Check size={14} className="mt-0.5 shrink-0" /> : <AlertCircle size={14} className="mt-0.5 shrink-0" />}
                 {feedback.message}
               </div>
             )}
-            <Button onClick={handleSend} disabled={sending || !email.trim()} className="w-full">
-              {sending ? <Loader2 size={14} className="animate-spin" /> : "Send Invite"}
+            <Button onClick={handleAdd} disabled={sending || !ready} className="w-full">
+              {sending ? <Loader2 size={14} className="animate-spin" /> : "Add user"}
             </Button>
           </div>
         </div>
@@ -341,7 +373,7 @@ export default function ProfilePage() {
                     <p className="text-base text-text-muted mt-0.5">Members in your organization{!orgLoading && ` (${members.length})`}.</p>
                   </div>
                   <Button variant="secondary" size="sm" onClick={() => setInviteOpen(true)} className="gap-1.5 h-7 text-base">
-                    <UserPlus size={12} /> Invite
+                    <UserPlus size={12} /> Add user
                   </Button>
                 </div>
 
@@ -418,7 +450,7 @@ export default function ProfilePage() {
         </div>
       </div>
 
-      {inviteOpen && <InviteModal onClose={() => setInviteOpen(false)} onSuccess={() => fetchOrgMembers()} />}
+      {inviteOpen && <AddUserModal onClose={() => setInviteOpen(false)} onSuccess={() => fetchOrgMembers()} />}
     </OrgShell>
   );
 }

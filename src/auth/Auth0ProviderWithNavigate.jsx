@@ -22,6 +22,9 @@ export default function Auth0ProviderWithNavigate({ children }) {
         audience,
       }}
       onRedirectCallback={onRedirectCallback}
+      // Stay signed in across reloads and browser restarts, for up to 30 days (Auth0 refresh token)
+      useRefreshTokens
+      cacheLocation="localstorage"
     >
       {children}
     </Auth0Provider>

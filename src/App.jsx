@@ -17,6 +17,7 @@ const queryClient = new QueryClient({
 });
 
 import LandingPage from "@/pages/LandingPage";
+import SignInPage from "@/pages/SignInPage";
 import CallbackPage from "@/pages/CallbackPage";
 import InvitePage from "@/pages/InvitePage";
 import OnboardingPage from "@/pages/OnboardingPage";
@@ -59,6 +60,7 @@ export default function App() {
           <Routes>
             {/* Public */}
             <Route path="/" element={<LandingPage />} />
+            <Route path="/login" element={<SignInPage />} />
             <Route path="/callback" element={<CallbackPage />} />
             <Route path="/invite" element={<InvitePage />} />
             <Route path="/viewer-test" element={<Suspense fallback={<LazyFallback />}><ViewerTestPage /></Suspense>} />

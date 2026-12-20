@@ -1,15 +1,18 @@
 import { useEffect } from "react";
 import { useAuth0 } from "@auth0/auth0-react";
+import { useNavigate } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 
 export default function AuthGuard({ children }) {
-  const { isAuthenticated, isLoading, loginWithRedirect } = useAuth0();
+  const { isAuthenticated, isLoading } = useAuth0();
+  const navigate = useNavigate();
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
-      loginWithRedirect({ appState: { returnTo: window.location.pathname } });
+      const here = window.location.pathname + window.location.search;
+      navigate(`/login?returnTo=${encodeURIComponent(here)}`, { replace: true });
     }
-  }, [isLoading, isAuthenticated, loginWithRedirect]);
+  }, [isLoading, isAuthenticated, navigate]);
 
   if (isLoading || !isAuthenticated) {
     return (
