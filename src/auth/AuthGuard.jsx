@@ -1,11 +1,16 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useAuth0 } from "@auth0/auth0-react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Loader2 } from "lucide-react";
+import { useUser } from "@/auth/UserProvider";
+import { apiRequest } from "@/lib/api";
 
 export default function AuthGuard({ children }) {
-  const { isAuthenticated, isLoading } = useAuth0();
+  const { isAuthenticated, isLoading, getAccessTokenSilently } = useAuth0();
+  const { vizUser, setUser } = useUser();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
@@ -14,7 +19,30 @@ export default function AuthGuard({ children }) {
     }
   }, [isLoading, isAuthenticated, navigate]);
 
-  if (isLoading || !isAuthenticated) {
+  // Sign-ins last 30 days, so a reload skips /callback: load the account (role, organization) here
+  useEffect(() => {
+    if (isLoading || !isAuthenticated || vizUser) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const token = await getAccessTokenSilently();
+        const data = await apiRequest("/api/v1/auth/sync", { token, method: "POST" });
+        if (cancelled) return;
+        setUser(data);
+        if (!data.org_id && pathname !== "/onboarding") navigate("/onboarding", { replace: true });
+      } catch {
+        // Let the sign-in page deal with it (expired session, unverified email...)
+        if (!cancelled) setLoadFailed(true);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [isLoading, isAuthenticated, vizUser, getAccessTokenSilently, setUser, navigate, pathname]);
+
+  useEffect(() => {
+    if (loadFailed) navigate("/callback", { replace: true });
+  }, [loadFailed, navigate]);
+
+  if (isLoading || !isAuthenticated || !vizUser) {
     return (
       <div className="min-h-screen bg-canvas flex items-center justify-center">
         <div className="flex flex-col items-center gap-5">
