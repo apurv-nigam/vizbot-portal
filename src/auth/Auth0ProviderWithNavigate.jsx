@@ -25,6 +25,8 @@ export default function Auth0ProviderWithNavigate({ children }) {
       // Stay signed in across reloads and browser restarts, for up to 30 days (Auth0 refresh token)
       useRefreshTokens
       cacheLocation="localstorage"
+      // The SDK only tries the saved sign-in while this cookie exists; its default is 1 day
+      sessionCheckExpiryDays={30}
     >
       {children}
     </Auth0Provider>

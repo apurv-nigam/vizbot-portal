@@ -16,7 +16,7 @@ const queryClient = new QueryClient({
   },
 });
 
-import LandingPage from "@/pages/LandingPage";
+import { useAuth0 } from "@auth0/auth0-react";
 import SignInPage from "@/pages/SignInPage";
 import CallbackPage from "@/pages/CallbackPage";
 import InvitePage from "@/pages/InvitePage";
@@ -47,6 +47,13 @@ function LazyFallback() {
   );
 }
 
+// The portal's address opens the app: projects when signed in, otherwise the sign-in page
+function HomeRedirect() {
+  const { isAuthenticated, isLoading } = useAuth0();
+  if (isLoading) return null;
+  return <Navigate to={isAuthenticated ? "/projects" : "/login"} replace />;
+}
+
 function Guarded({ children }) {
   return <AuthGuard>{children}</AuthGuard>;
 }
@@ -59,7 +66,7 @@ export default function App() {
         <UserProvider>
           <Routes>
             {/* Public */}
-            <Route path="/" element={<LandingPage />} />
+            <Route path="/" element={<HomeRedirect />} />
             <Route path="/login" element={<SignInPage />} />
             <Route path="/callback" element={<CallbackPage />} />
             <Route path="/invite" element={<InvitePage />} />
