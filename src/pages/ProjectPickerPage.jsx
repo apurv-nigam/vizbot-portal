@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Plus, Loader2, FolderKanban, MapPin, Briefcase, Users, Settings, LogOut } from "lucide-react";
-import { useGroups, useSites, useJobs, useCreateGroup, useOrg } from "@/lib/queries";
+import { Plus, Loader2, FolderKanban, MapPin, Users, Settings, LogOut } from "lucide-react";
+import { useGroups, useSites, useJobs, useCreateGroup } from "@/lib/queries";
 import { useUser } from "@/auth/UserProvider";
 import { useAuth0 } from "@auth0/auth0-react";
 import { can } from "@/lib/permissions";
@@ -15,9 +15,7 @@ function ProjectCard({ project, allGroups, allSites, onClick }) {
   const siteCount = allSites.filter((s) => descIds.includes(s.group_id)).length;
   const childCount = allGroups.filter((g) => g.parent_id === project.id).length;
   const { data: jobsData } = useJobs({ group_id: project.id, limit: 1 });
-  const { data: submittedData } = useJobs({ group_id: project.id, status: "submitted", limit: 1 });
   const jobCount = jobsData?.total || 0;
-  const pendingJobs = submittedData?.total || 0;
 
   return (
     <div onClick={onClick} className="group bg-white border border-border rounded-[14px] p-6 cursor-pointer transition-all duration-200 hover:border-accent hover:shadow-[0_4px_16px_rgba(0,0,0,0.06)]">
@@ -46,11 +44,6 @@ function ProjectCard({ project, allGroups, allSites, onClick }) {
           <p className="text-sm text-text-muted">Groups</p>
         </div>
       </div>
-      {pendingJobs > 0 && (
-        <div className="mt-3 flex items-center gap-1.5 text-sm font-semibold text-[#633806] bg-[#FAEEDA] rounded-md px-2.5 py-1.5">
-          <Briefcase size={11} /> {pendingJobs} awaiting review
-        </div>
-      )}
     </div>
   );
 }
