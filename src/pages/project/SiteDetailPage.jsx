@@ -229,7 +229,7 @@ export default function SiteDetailPage() {
                 </Button>
               )}
               {can.createJob(vizUser, myGroupRole) && (
-                <Button size="sm" className="gap-1.5" onClick={() => navigate(`${basePath}/jobs/new`)}>
+                <Button size="sm" className="gap-1.5" onClick={() => navigate(`${basePath}/jobs/new?site_id=${site.id}`)}>
                   <Plus size={13} /> Create Job
                 </Button>
               )}
@@ -355,7 +355,7 @@ export default function SiteDetailPage() {
               <p className="text-lg text-text-muted mb-1">No jobs for this site yet</p>
               <p className="text-base text-text-muted mb-4">Create a job to start tracking inspections.</p>
               {can.createJob(vizUser, myGroupRole) && (
-                <Button size="sm" className="gap-1.5" onClick={() => navigate(`${basePath}/jobs/new`)}>
+                <Button size="sm" className="gap-1.5" onClick={() => navigate(`${basePath}/jobs/new?site_id=${site.id}`)}>
                   <Plus size={13} /> Create Job
                 </Button>
               )}

@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Loader2, ChevronDown, Search, Calendar, MapPin } from "lucide-react";
-import { useWorkflows, useSites, useCreateJob } from "@/lib/queries";
+import { useWorkflows, useSites, useGroups, useCreateJob } from "@/lib/queries";
+import { getDescendantIds } from "@/lib/constants";
 import ProjectShell from "@/components/ProjectShell";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -18,19 +19,27 @@ export default function CreateJobPage() {
   const basePath = projectId ? `/projects/${projectId}` : "";
 
   const { data: workflows = [], isLoading: workflowsLoading } = useWorkflows(projectId ? { project_id: projectId } : {});
-  const { data: sites = [], isLoading: sitesLoading } = useSites();
+  const { data: allSites = [], isLoading: sitesLoading } = useSites();
+  const { data: allGroups = [], isLoading: groupsLoading } = useGroups();
   const createJob = useCreateJob();
 
   const preSelectedSiteId = searchParams.get("site_id") || "";
+  // Started from a site page: that site is fixed, and we go back to it afterwards
+  const fromSite = !!preSelectedSiteId;
+  const returnPath = fromSite ? `${basePath}/sites/${preSelectedSiteId}` : `${basePath}/jobs`;
+
+  // Only this project's sites
+  const projectGroupIds = projectId ? getDescendantIds(allGroups, projectId) : null;
+  const sites = projectGroupIds ? allSites.filter((s) => projectGroupIds.includes(s.group_id)) : allSites;
 
   const [selectedSiteId, setSelectedSiteId] = useState(preSelectedSiteId);
   const [selectedWorkflowId, setSelectedWorkflowId] = useState("");
-  const [dueDate, setDueDate] = useState(formatDate(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)));
+  const [dueDate, setDueDate] = useState(() => formatDate(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)));
   const [siteSearch, setSiteSearch] = useState("");
   const [siteOpen, setSiteOpen] = useState(false);
   const [error, setError] = useState(null);
 
-  const loading = workflowsLoading || sitesLoading;
+  const loading = workflowsLoading || sitesLoading || (!!projectId && groupsLoading);
 
   const selectedSite = sites.find((s) => s.id === selectedSiteId);
   const selectedWorkflow = workflows.find((w) => w.id === selectedWorkflowId);
@@ -63,7 +72,7 @@ export default function CreateJobPage() {
         due_date: dueDate || null,
       },
       {
-        onSuccess: () => navigate(`${basePath}/jobs`, { replace: true }),
+        onSuccess: () => navigate(returnPath, { replace: true }),
         onError: (err) => setError(err.message),
       }
     );
@@ -83,10 +92,10 @@ export default function CreateJobPage() {
     <ProjectShell>
       <div className="max-w-[560px] mx-auto px-6 lg:px-9 py-6">
         <button
-          onClick={() => navigate(`${basePath}/jobs`)}
+          onClick={() => navigate(returnPath)}
           className="flex items-center gap-1.5 text-md font-medium text-text-muted hover:text-text-secondary transition-colors cursor-pointer mb-5"
         >
-          <ArrowLeft size={14} /> Jobs
+          <ArrowLeft size={14} /> {fromSite ? selectedSite?.name || "Site" : "Jobs"}
         </button>
 
         <h1 className="text-4xl font-semibold text-text-primary tracking-[-0.5px] mb-1">Create Job</h1>
@@ -106,7 +115,7 @@ export default function CreateJobPage() {
                       {selectedSite.code && <span className="ml-1 text-sm font-mono text-text-muted">{selectedSite.code}</span>}
                     </div>
                   </div>
-                  <button onClick={() => { setSelectedSiteId(""); setSiteSearch(""); }} className="text-base text-text-muted hover:text-text-secondary cursor-pointer">Change</button>
+                  {!fromSite && <button onClick={() => { setSelectedSiteId(""); setSiteSearch(""); }} className="text-base text-text-muted hover:text-text-secondary cursor-pointer">Change</button>}
                 </div>
               ) : (
                 <div className="relative">
