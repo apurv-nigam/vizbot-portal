@@ -2,16 +2,16 @@ import { Circle, Clock, CheckCircle2 } from "lucide-react";
 
 // ── Job statuses ──
 export const STATUS_CONFIG = {
-  pending: { label: "Pending", color: "var(--color-text-secondary)", bg: "var(--color-canvas)", css: "status-pending", icon: Circle },
-  in_progress: { label: "In Progress", color: "#0C447C", bg: "#E6F1FB", css: "status-in_progress", icon: Clock },
+  pending: { label: "Not started", color: "var(--color-text-secondary)", bg: "var(--color-canvas)", css: "status-pending", icon: Circle },
+  in_progress: { label: "In progress", color: "#0C447C", bg: "#E6F1FB", css: "status-in_progress", icon: Clock },
   submitted: { label: "Submitted", color: "#633806", bg: "#FAEEDA", css: "status-submitted", icon: CheckCircle2 },
   reviewed: { label: "Reviewed", color: "#064E3B", bg: "#D1FAE5", css: "status-reviewed", icon: CheckCircle2 },
 };
 
 export const STATUS_OPTIONS = [
   { value: "", label: "All statuses" },
-  { value: "pending", label: "Pending" },
-  { value: "in_progress", label: "In Progress" },
+  { value: "pending", label: "Not started" },
+  { value: "in_progress", label: "In progress" },
   { value: "submitted", label: "Submitted" },
   { value: "reviewed", label: "Reviewed" },
 ];

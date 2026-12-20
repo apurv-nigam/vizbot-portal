@@ -1,17 +1,15 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Loader2, CheckCircle2, MapPin, Send, RotateCcw, UserCheck, MessageSquare, Trash2 } from "lucide-react";
-import { useJob, useGroup, useReviewJob, useReworkJob, useReassignJob, useResendJob } from "@/lib/queries";
+import { ArrowLeft, Loader2, CheckCircle2, MapPin, RotateCcw, UserCheck, MessageSquare, Trash2 } from "lucide-react";
+import { useJob, useGroup, useReassignJob } from "@/lib/queries";
 import ProjectShell from "@/components/ProjectShell";
 import { useUser } from "@/auth/UserProvider";
 import { can, getMyGroupRole } from "@/lib/permissions";
 import { STATUS_CONFIG } from "@/lib/constants";
 import { Button } from "@/components/ui/button";
-import { ConfirmDialog } from "@/components/ui/modal";
 import { TaskCard, TaskDialog } from "@/components/JobActions/TaskSection";
 import { FailuresCard, ImageLightbox, SummaryRibbon } from "@/components/JobActions/JobResults";
 import { fieldPhotos, proofPhotos, taskStatus } from "@/components/JobActions/answers";
-import ReworkModal from "@/components/JobActions/ReworkModal";
 import ReassignModal from "@/components/JobActions/ReassignModal";
 import DeleteJobsDialog from "@/components/JobActions/DeleteJobsDialog";
 
@@ -47,15 +45,9 @@ export default function JobDetailPage() {
   const { data: project } = useGroup(projectId);
   const myGroupRole = getMyGroupRole(project, vizUser);
 
-  const reviewMutation = useReviewJob(jobId);
-  const reworkMutation = useReworkJob(jobId);
   const reassignMutation = useReassignJob(jobId);
-  const resendMutation = useResendJob(jobId);
 
-  const [showReviewConfirm, setShowReviewConfirm] = useState(false);
-  const [showReworkModal, setShowReworkModal] = useState(false);
   const [showReassignModal, setShowReassignModal] = useState(false);
-  const [showResendConfirm, setShowResendConfirm] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
   const [actionSuccess, setActionSuccess] = useState(null);
   const [openTaskId, setOpenTaskId] = useState(null); // the task whose questions and answers are open
@@ -66,29 +58,11 @@ export default function JobDetailPage() {
     setTimeout(() => setActionSuccess(null), 3000);
   }
 
-  const actionLoading = reviewMutation.isPending || reworkMutation.isPending || reassignMutation.isPending || resendMutation.isPending;
-
-  function handleReview() {
-    reviewMutation.mutate(undefined, {
-      onSuccess: () => { setShowReviewConfirm(false); showSuccess("Job marked as reviewed"); },
-    });
-  }
-
-  function handleRework(comments) {
-    reworkMutation.mutate(comments, {
-      onSuccess: () => { setShowReworkModal(false); showSuccess("Job sent back for rework"); },
-    });
-  }
+  const actionLoading = reassignMutation.isPending;
 
   function handleReassign(userId) {
     reassignMutation.mutate(userId, {
       onSuccess: () => { setShowReassignModal(false); showSuccess("Job reassigned"); },
-    });
-  }
-
-  function handleResend() {
-    resendMutation.mutate(undefined, {
-      onSuccess: () => { setShowResendConfirm(false); showSuccess("Reminder sent to agent"); },
     });
   }
 
@@ -135,7 +109,8 @@ export default function JobDetailPage() {
   const allPhotos = tasks.flatMap((t) => (t.fields || []).flatMap((f) => [...fieldPhotos(f, submissions[t.id]), ...proofPhotos(f, submissions[t.id])]));
 
   const person = job.assigned_to_name || job.assigned_to_email;
-  const canAct = can.manageJobs(vizUser, myGroupRole) && (isPending || isSubmitted);
+  // No review step for now: the manager only acts on a job nobody has started yet
+  const canAct = can.manageJobs(vizUser, myGroupRole) && isPending;
 
   const m = job.title?.match(TITLE_PATTERN);
   const heading = m ? m[1] : job.title;
@@ -233,26 +208,9 @@ export default function JobDetailPage() {
 
           {canAct && (
             <div className="flex flex-col-reverse sm:flex-row gap-2.5 w-full sm:w-auto sm:ml-auto">
-              {isSubmitted && (
-                <>
-                  <Button variant="secondary" onClick={() => setShowReworkModal(true)} className="gap-1.5 justify-center">
-                    <RotateCcw size={14} /> Send back for rework
-                  </Button>
-                  <Button onClick={() => setShowReviewConfirm(true)} className="gap-1.5 justify-center">
-                    <CheckCircle2 size={14} /> Mark as reviewed
-                  </Button>
-                </>
-              )}
-              {isPending && (
-                <>
-                  <Button variant="secondary" onClick={() => setShowResendConfirm(true)} className="gap-1.5 justify-center">
-                    <Send size={14} /> Send reminder
-                  </Button>
-                  <Button variant="secondary" onClick={() => setShowReassignModal(true)} className="gap-1.5 justify-center">
-                    <UserCheck size={14} /> Reassign
-                  </Button>
-                </>
-              )}
+              <Button variant="secondary" onClick={() => setShowReassignModal(true)} className="gap-1.5 justify-center">
+                <UserCheck size={14} /> Reassign
+              </Button>
             </div>
           )}
         </section>
@@ -307,39 +265,11 @@ export default function JobDetailPage() {
       <ImageLightbox src={photo} onClose={() => setPhoto(null)} photos={allPhotos} onNavigate={setPhoto} />
 
       {/* Modals */}
-      <ConfirmDialog
-        open={showReviewConfirm}
-        onClose={() => setShowReviewConfirm(false)}
-        onConfirm={handleReview}
-        title="Mark as Reviewed"
-        description="This will mark the job as reviewed. The field agent will be notified that their submission has been approved."
-        confirmLabel="Confirm Review"
-        loading={actionLoading}
-      />
-
-      <ConfirmDialog
-        open={showResendConfirm}
-        onClose={() => setShowResendConfirm(false)}
-        onConfirm={handleResend}
-        title="Resend Reminder"
-        description="This will send a push notification to the assigned field agent reminding them about this pending job."
-        confirmLabel="Send Reminder"
-        loading={actionLoading}
-      />
-
       <DeleteJobsDialog
         open={showDelete}
         jobs={[job]}
         onClose={() => setShowDelete(false)}
         onDeleted={() => navigate(`${basePath}/jobs`, { replace: true })}
-      />
-
-      <ReworkModal
-        open={showReworkModal}
-        onClose={() => setShowReworkModal(false)}
-        tasks={tasks}
-        onSubmit={handleRework}
-        loading={actionLoading}
       />
 
       <ReassignModal

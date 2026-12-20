@@ -22,6 +22,9 @@ const STATUS_ICONS = {
   reviewed: CheckCircle2,
 };
 
+// No review step for now: a submitted job is finished. Older jobs may still say "reviewed".
+const isDone = (j) => j.status === "submitted" || j.status === "reviewed";
+
 const STATUS_COLORS = {
   reviewed: "#16A34A",
   submitted: "#CA8A04",
@@ -45,7 +48,7 @@ function InfoPill({ icon: Icon, label, value }) {
 function TimelineEntry({ job, navigate, projectId, workflowName }) {
   const sc = STATUS_CONFIG[job.status] || STATUS_CONFIG.pending;
   const StatusIcon = STATUS_ICONS[job.status] || Circle;
-  const isOverdue = job.status !== "reviewed" && job.due_date && new Date(job.due_date) < new Date();
+  const isOverdue = !isDone(job) && job.due_date && new Date(job.due_date) < new Date();
   const dueStr = job.due_date ? new Date(job.due_date).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : null;
   const createdStr = new Date(job.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
@@ -56,7 +59,7 @@ function TimelineEntry({ job, navigate, projectId, workflowName }) {
     >
       {/* Timeline dot + line */}
       <div className="flex flex-col items-center pt-1">
-        <div className="w-3 h-3 rounded-full border-2 shrink-0" style={{ borderColor: STATUS_COLORS[job.status], background: job.status === "reviewed" ? STATUS_COLORS.reviewed : "white" }} />
+        <div className="w-3 h-3 rounded-full border-2 shrink-0" style={{ borderColor: STATUS_COLORS[job.status], background: isDone(job) ? STATUS_COLORS[job.status] : "white" }} />
         <div className="w-px flex-1 bg-border mt-1" />
       </div>
 
@@ -176,11 +179,10 @@ export default function SiteDetailPage() {
   const months = Object.keys(jobsByMonth).sort().reverse();
 
   // Stats
-  const reviewed = jobs.filter((j) => j.status === "reviewed").length;
-  const submitted = jobs.filter((j) => j.status === "submitted").length;
-  const pending = jobs.filter((j) => j.status === "pending" || j.status === "in_progress").length;
-  const overdue = jobs.filter((j) => j.status !== "reviewed" && j.due_date && new Date(j.due_date) < new Date()).length;
-  const reworked = jobs.filter((j) => j.rework_count > 0).length;
+  const notStarted = jobs.filter((j) => j.status === "pending").length;
+  const inProgress = jobs.filter((j) => j.status === "in_progress").length;
+  const submitted = jobs.filter(isDone).length;
+  const overdue = jobs.filter((j) => !isDone(j) && j.due_date && new Date(j.due_date) < new Date()).length;
 
   // Workflow coverage
   const workflowJobs = {};
@@ -197,7 +199,7 @@ export default function SiteDetailPage() {
       id: wfId,
       name: workflowMap[wfId] || "Unknown Workflow",
       runs: wfJobs.length,
-      reviewed: wfJobs.filter((j) => j.status === "reviewed").length,
+      submitted: wfJobs.filter(isDone).length,
       lastRun: new Date(latest.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" }),
       sc: STATUS_CONFIG[latest.status] || STATUS_CONFIG.pending,
       Icon: STATUS_ICONS[latest.status] || Circle,
@@ -247,26 +249,26 @@ export default function SiteDetailPage() {
         </div>
 
         {/* Stats Row */}
-        <div className="grid grid-cols-5 gap-2.5 mb-6">
+        <div className="grid grid-cols-3 sm:grid-cols-5 gap-2.5 mb-6">
           <div className="bg-white border border-border rounded-[10px] px-3 py-2.5 text-center">
             <p className="text-3xl font-bold text-text-primary tracking-[-1px] leading-none">{jobs.length}</p>
             <p className="text-xs text-text-muted mt-1">Total Jobs</p>
           </div>
           <div className="bg-white border border-border rounded-[10px] px-3 py-2.5 text-center">
-            <p className="text-3xl font-bold text-[#16A34A] tracking-[-1px] leading-none">{reviewed}</p>
-            <p className="text-xs text-text-muted mt-1">Reviewed</p>
+            <p className="text-3xl font-bold text-text-primary tracking-[-1px] leading-none">{notStarted}</p>
+            <p className="text-xs text-text-muted mt-1">Not started</p>
           </div>
           <div className="bg-white border border-border rounded-[10px] px-3 py-2.5 text-center">
-            <p className="text-3xl font-bold text-[#CA8A04] tracking-[-1px] leading-none">{submitted}</p>
+            <p className="text-3xl font-bold text-[#2563EB] tracking-[-1px] leading-none">{inProgress}</p>
+            <p className="text-xs text-text-muted mt-1">In progress</p>
+          </div>
+          <div className="bg-white border border-border rounded-[10px] px-3 py-2.5 text-center">
+            <p className="text-3xl font-bold text-[#16A34A] tracking-[-1px] leading-none">{submitted}</p>
             <p className="text-xs text-text-muted mt-1">Submitted</p>
           </div>
           <div className="bg-white border border-border rounded-[10px] px-3 py-2.5 text-center">
             <p className={`text-3xl font-bold tracking-[-1px] leading-none ${overdue > 0 ? "text-[#DC2626]" : "text-text-primary"}`}>{overdue}</p>
             <p className="text-xs text-text-muted mt-1">Overdue</p>
-          </div>
-          <div className="bg-white border border-border rounded-[10px] px-3 py-2.5 text-center">
-            <p className={`text-3xl font-bold tracking-[-1px] leading-none ${reworked > 0 ? "text-[#CA8A04]" : "text-text-primary"}`}>{reworked}</p>
-            <p className="text-xs text-text-muted mt-1">Rework</p>
           </div>
         </div>
 
@@ -292,8 +294,8 @@ export default function SiteDetailPage() {
                       <p className="text-sm font-medium text-text-primary">{r.runs}</p>
                     </div>
                     <div>
-                      <p className="text-[11px] font-medium uppercase tracking-[0.04em] text-text-muted">Reviewed</p>
-                      <p className="text-sm font-medium text-[#16A34A]">{r.reviewed}</p>
+                      <p className="text-[11px] font-medium uppercase tracking-[0.04em] text-text-muted">Submitted</p>
+                      <p className="text-sm font-medium text-[#16A34A]">{r.submitted}</p>
                     </div>
                     <div>
                       <p className="text-[11px] font-medium uppercase tracking-[0.04em] text-text-muted">Last run</p>
@@ -311,7 +313,7 @@ export default function SiteDetailPage() {
                   <tr>
                     <th className="text-xs font-semibold text-text-muted uppercase tracking-[0.04em] px-4 py-2.5 text-left bg-canvas border-b border-border">Workflow</th>
                     <th className="text-xs font-semibold text-text-muted uppercase tracking-[0.04em] px-3 py-2.5 text-center bg-canvas border-b border-border">Runs</th>
-                    <th className="text-xs font-semibold text-text-muted uppercase tracking-[0.04em] px-3 py-2.5 text-center bg-canvas border-b border-border">Reviewed</th>
+                    <th className="text-xs font-semibold text-text-muted uppercase tracking-[0.04em] px-3 py-2.5 text-center bg-canvas border-b border-border">Submitted</th>
                     <th className="text-xs font-semibold text-text-muted uppercase tracking-[0.04em] px-3 py-2.5 text-left bg-canvas border-b border-border">Last Run</th>
                     <th className="text-xs font-semibold text-text-muted uppercase tracking-[0.04em] px-3 py-2.5 text-left bg-canvas border-b border-border">Status</th>
                   </tr>
@@ -323,7 +325,7 @@ export default function SiteDetailPage() {
                         <p className="text-base font-medium text-text-primary">{r.name}</p>
                       </td>
                       <td className="px-3 py-3 border-b border-canvas text-center text-base text-text-primary">{r.runs}</td>
-                      <td className="px-3 py-3 border-b border-canvas text-center text-base font-medium text-[#16A34A]">{r.reviewed}</td>
+                      <td className="px-3 py-3 border-b border-canvas text-center text-base font-medium text-[#16A34A]">{r.submitted}</td>
                       <td className="px-3 py-3 border-b border-canvas text-base text-text-secondary">{r.lastRun}</td>
                       <td className="px-3 py-3 border-b border-canvas">
                         <span className="inline-flex items-center gap-1 text-xs font-semibold px-1.5 py-0.5 rounded" style={{ color: r.sc.color, background: r.sc.bg }}>
