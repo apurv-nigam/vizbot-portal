@@ -242,8 +242,8 @@ export default function ProfilePage() {
 
       <div className="max-w-[600px] mx-auto px-6 lg:px-9 py-6">
         <div className="mb-6">
-          <h1 className="text-4xl font-semibold text-text-primary tracking-[-0.5px]">Settings</h1>
-          <p className="text-md text-text-secondary mt-1">Manage your account and workspace.</p>
+          <h1 className="text-4xl font-semibold text-text-primary tracking-[-0.5px]">Account & organization</h1>
+          <p className="text-md text-text-secondary mt-1">Your own details, and settings for the whole organization, including everyone who can sign in. For one project's team, groups and details, open that project's settings.</p>
         </div>
 
         <div className="space-y-4">

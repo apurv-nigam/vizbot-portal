@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Plus, Loader2, FolderKanban, MapPin, Users, Settings, LogOut } from "lucide-react";
+import { Plus, Loader2, FolderKanban, MapPin, Users } from "lucide-react";
 import { useGroups, useSites, useJobs, useCreateGroup } from "@/lib/queries";
 import { useUser } from "@/auth/UserProvider";
-import { useAuth0 } from "@auth0/auth0-react";
 import { can } from "@/lib/permissions";
 import { getDescendantIds } from "@/lib/constants";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
+import OrgShell from "@/components/OrgShell";
 
 function ProjectCard({ project, allGroups, allSites, onClick }) {
   const descIds = getDescendantIds(allGroups, project.id);
@@ -90,46 +90,15 @@ function CreateProjectModal({ open, onClose }) {
 export default function ProjectPickerPage() {
   const navigate = useNavigate();
   const { vizUser } = useUser();
-  const { user, logout } = useAuth0();
   const { data: projects = [], isLoading: groupsLoading } = useGroups({ is_project: true });
   const { data: allGroups = [] } = useGroups();
   const { data: allSites = [] } = useSites();
   const [showCreate, setShowCreate] = useState(false);
   const loading = groupsLoading;
 
-  const initial = vizUser?.name?.[0]?.toUpperCase() || user?.email?.[0]?.toUpperCase() || "?";
-  const displayName = vizUser?.name || user?.email?.split("@")[0];
 
   return (
-    <div className="min-h-screen bg-canvas">
-      {/* Top bar */}
-      <header className="bg-white border-b border-border">
-        <div className="max-w-[1100px] mx-auto px-6 h-14 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-accent flex items-center justify-center">
-              <span className="text-white font-semibold text-md">V</span>
-            </div>
-            <span className="text-xl font-semibold text-text-primary tracking-[-0.3px]">Vizbot</span>
-          </div>
-          <div className="flex items-center gap-3">
-            <button onClick={() => navigate("/profile")} className="text-md text-text-secondary hover:text-text-primary transition-colors cursor-pointer px-3 py-1.5 rounded-lg hover:bg-canvas">
-              Settings
-            </button>
-            <div className="w-px h-5 bg-border mx-1" />
-            <div className="flex items-center gap-2 cursor-pointer" onClick={() => navigate("/profile")}>
-              <div className="w-7 h-7 rounded-full bg-accent-light flex items-center justify-center">
-                <span className="text-xs font-bold text-accent-text">{initial}</span>
-              </div>
-              <span className="text-md font-medium text-text-primary hidden sm:block">{displayName}</span>
-            </div>
-            <div className="w-px h-5 bg-border mx-1" />
-            <button onClick={() => logout({ logoutParams: { returnTo: window.location.origin } })} className="text-md text-text-secondary hover:text-[#DC2626] transition-colors cursor-pointer px-2 py-1.5 rounded-lg hover:bg-[#FEF2F2]">
-              <LogOut size={16} />
-            </button>
-          </div>
-        </div>
-      </header>
-
+    <OrgShell home>
       {/* Content */}
       <div className="max-w-[1100px] mx-auto px-6 py-10">
         <div className="flex items-center justify-between mb-8">
@@ -179,6 +148,6 @@ export default function ProjectPickerPage() {
       </div>
 
       <CreateProjectModal open={showCreate} onClose={() => setShowCreate(false)} />
-    </div>
+    </OrgShell>
   );
 }

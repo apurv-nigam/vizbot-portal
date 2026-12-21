@@ -93,7 +93,7 @@ export default function ProjectShell({ children }) {
 
         <NavItem icon={Briefcase} label="Jobs" active={location.pathname === `${basePath}/jobs` || location.pathname.startsWith(`${basePath}/jobs/`)} onClick={() => nav(`${basePath}/jobs`)} />
         <NavItem icon={FolderOpen} label="Workflows" active={location.pathname === `${basePath}/workflows` || location.pathname.startsWith(`${basePath}/workflows/`)} onClick={() => nav(`${basePath}/workflows`)} />
-        <NavItem icon={Settings} label="Settings" active={location.pathname === `${basePath}/settings` || location.pathname === `${basePath}/groups` || location.pathname === `${basePath}/members`} onClick={() => nav(`${basePath}/settings`)} />
+        <NavItem icon={Settings} label="Project settings" active={location.pathname === `${basePath}/settings` || location.pathname === `${basePath}/groups` || location.pathname === `${basePath}/members`} onClick={() => nav(`${basePath}/settings`)} />
       </>
     );
   }
@@ -105,7 +105,7 @@ export default function ProjectShell({ children }) {
         <nav className="flex-1">{renderNav()}</nav>
         <div className="h-px bg-border" />
         <div className="pt-3 shrink-0">
-          <div className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-canvas cursor-pointer" onClick={() => nav("/profile")}>
+          <div title="Account & organization" className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-canvas cursor-pointer" onClick={() => nav("/profile")}>
             <div className="w-8 h-8 rounded-full bg-accent-light flex items-center justify-center shrink-0">
               <span className="text-base font-bold text-accent-text">{initial}</span>
             </div>
@@ -142,6 +142,15 @@ export default function ProjectShell({ children }) {
         <nav className="flex-1 overflow-y-auto">{renderNav()}</nav>
         <div className="h-px bg-border" />
         <div className="pt-3">
+          <div title="Account & organization" className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-canvas cursor-pointer" onClick={() => nav("/profile")}>
+            <div className="w-8 h-8 rounded-full bg-accent-light flex items-center justify-center shrink-0">
+              <span className="text-base font-bold text-accent-text">{initial}</span>
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-lg font-medium text-text-primary truncate leading-tight">{displayName}</p>
+              <p className="text-base text-text-secondary truncate leading-tight mt-px">Account & organization</p>
+            </div>
+          </div>
           <button onClick={() => { handleLogout(); setDrawerOpen(false); }} className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-lg font-medium text-[#DC2626] hover:bg-[#FEF2F2] transition-colors cursor-pointer">
             <LogOut size={14} /> Log out
           </button>

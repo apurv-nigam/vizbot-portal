@@ -368,8 +368,8 @@ export default function ProjectSettingsPage() {
   return (
     <ProjectShell>
       <div className="max-w-[700px] mx-auto px-6 lg:px-8 py-6">
-        <h1 className="text-4xl font-semibold text-text-primary tracking-[-0.5px] mb-1">Settings</h1>
-        <p className="text-md text-text-secondary mb-6">Manage project configuration.</p>
+        <h1 className="text-4xl font-semibold text-text-primary tracking-[-0.5px] mb-1">Project settings</h1>
+        <p className="text-md text-text-secondary mb-6">Only for {project?.name || "this project"}: its details, its team and their roles, and its groups. To add someone new to the organization, use Account & organization.</p>
 
         <div className="space-y-6">
 
