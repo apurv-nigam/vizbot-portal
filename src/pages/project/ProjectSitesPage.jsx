@@ -1,7 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Search, Loader2, MapPin, User, ChevronDown, ExternalLink, Plus, List, Map as MapIcon, Check } from "lucide-react";
-import { useSites, useGroups, useGroup, useTransferSite } from "@/lib/queries";
+import { useSites, useGroups, useGroup, useGroupsById, useTransferSite } from "@/lib/queries";
+import { peopleForSites, roleLabel } from "@/components/people";
 import { useAuth0 } from "@auth0/auth0-react";
 import { apiRequest } from "@/lib/api";
 import { useQueryClient } from "@tanstack/react-query";
@@ -63,14 +64,6 @@ function AssignGroupModal({ open, onClose, siteIds, groups, projectId }) {
 }
 
 // ── Technician picking ──
-// The project's people, technicians first; no typing needed to see them.
-function projectPeople(project) {
-  const order = { surveyor: 0, admin: 1 };
-  return [...(project?.members || [])]
-    .filter((m) => m.user_id)
-    .sort((a, b) => (order[a.role] ?? 2) - (order[b.role] ?? 2) || (a.name || a.email || "").localeCompare(b.name || b.email || ""));
-}
-
 function useSetTechnician() {
   const { getAccessTokenSilently } = useAuth0();
   const qc = useQueryClient();
@@ -81,8 +74,9 @@ function useSetTechnician() {
   };
 }
 
-function PeopleList({ people, currentId, busyId, onPick, autoFocus }) {
+function PeopleList({ people, currentId, busyId, onPick, autoFocus, emptyText = "No one is in this site's circle yet. Add people to the circle in Project settings." }) {
   const [q, setQ] = useState("");
+  if (!people) return <div className="flex items-center justify-center py-8"><Loader2 size={14} className="animate-spin text-text-muted" /></div>;
   const shown = people.filter((m) => !q || `${m.name || ""} ${m.email || ""}`.toLowerCase().includes(q.toLowerCase()));
   return (
     <>
@@ -94,7 +88,7 @@ function PeopleList({ people, currentId, busyId, onPick, autoFocus }) {
       )}
       <div className="max-h-[280px] overflow-y-auto">
         {shown.length === 0 ? (
-          <p className="py-6 text-center text-md text-text-muted">{people.length ? "No one matches" : "No one is in this project yet"}</p>
+          <p className="px-4 py-6 text-center text-md text-text-muted">{people.length ? "No one matches" : emptyText}</p>
         ) : shown.map((m) => (
           <button key={m.user_id} type="button" onClick={() => onPick(m.user_id)} disabled={!!busyId} className="w-full flex items-center gap-3 px-3.5 py-2.5 text-left hover:bg-surface-hover disabled:opacity-60 transition-colors cursor-pointer">
             <div className="w-7 h-7 rounded-full bg-accent-light flex items-center justify-center shrink-0">
@@ -102,7 +96,7 @@ function PeopleList({ people, currentId, busyId, onPick, autoFocus }) {
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-md font-medium text-text-primary truncate">{m.name || m.email}</p>
-              <p className="text-sm text-text-muted truncate">{m.role === "surveyor" ? "Technician" : m.role === "admin" ? "Manager" : m.role}</p>
+              <p className="text-sm text-text-muted truncate">{roleLabel(m.role)}</p>
             </div>
             {busyId === m.user_id ? <Loader2 size={14} className="animate-spin text-text-muted" /> : currentId === m.user_id && <Check size={15} className="text-accent shrink-0" />}
           </button>
@@ -127,8 +121,9 @@ function AssignTechModal({ open, onClose, siteIds, people }) {
         <h3 className="text-2xl font-semibold text-text-primary mb-1">Change technician</h3>
         <p className="text-md text-text-secondary mb-4">Pick who looks after {siteIds.length} selected site{siteIds.length !== 1 ? "s" : ""}.</p>
         <div className="border border-border rounded-lg overflow-hidden">
-          <PeopleList people={people} busyId={busyId} onPick={pick} autoFocus />
+          <PeopleList people={people} busyId={busyId} onPick={pick} autoFocus emptyText="No one is in every circle of the selected sites. Pick sites from one circle, or add people to the circles in Project settings." />
         </div>
+        <p className="mt-2 text-base text-text-muted">Only people in the sites' circles are listed.</p>
         {error && <p role="alert" className="mt-3 text-base text-red-600">{error}</p>}
         <div className="flex justify-end mt-4"><Button variant="secondary" size="sm" onClick={onClose} disabled={!!busyId}>Cancel</Button></div>
       </div>
@@ -317,11 +312,12 @@ export default function ProjectSitesPage() {
   // List or map; the map takes most of a laptop screen, so the list comes first.
   const [view, setView] = useState(() => (localStorage.getItem("vizbot:sites-view") === "map" ? "map" : "list"));
   const chooseView = (v) => { setView(v); localStorage.setItem("vizbot:sites-view", v); };
-  const people = projectPeople(project);
   const canManage = can.manageSites(vizUser);
 
   const descIds = getDescendantIds(allGroups, projectId);
   const projectSites = allSites.filter((s) => descIds.includes(s.group_id));
+  // Each circle's members: only they can look after the circle's sites.
+  const circlesById = useGroupsById([...new Set(projectSites.map((s) => s.group_id).filter(Boolean))].sort());
 
   const groupFilterIds = groupFilter ? getDescendantIds(allGroups, groupFilter) : null;
   const activeGroup = groupFilter ? allGroups.find((g) => g.id === groupFilter) : null;
@@ -437,7 +433,7 @@ export default function ProjectSitesPage() {
                 selected={selectedIds.includes(site.id)}
                 onSelect={() => toggleSelect(site.id)}
                 onClick={() => navigate(`/projects/${projectId}/sites/${site.id}`)}
-                people={people}
+                people={peopleForSites([site], circlesById)}
                 editable={canManage}
               />
             ))}
@@ -469,7 +465,7 @@ export default function ProjectSitesPage() {
         open={showAssignTech}
         onClose={() => { setShowAssignTech(false); setSelectedIds([]); }}
         siteIds={selectedIds}
-        people={people}
+        people={peopleForSites(projectSites.filter((s) => selectedIds.includes(s.id)), circlesById)}
       />
       <SiteFormModal
         open={showAddSite}

@@ -6,14 +6,13 @@ import {
   CheckCircle2, Clock, Circle, Eye, RotateCcw, Plus, ChevronRight,
   AlertTriangle, Briefcase, Pencil, Radio,
 } from "lucide-react";
-import { useSite, useSites, useJobs, useWorkflows, useGroup } from "@/lib/queries";
+import { useSite, useSites, useJobs, useWorkflows, useGroup, useGroups } from "@/lib/queries";
 import { useUser } from "@/auth/UserProvider";
 import { can, getMyGroupRole } from "@/lib/permissions";
-import { STATUS_CONFIG } from "@/lib/constants";
+import { STATUS_CONFIG, getDescendantIds } from "@/lib/constants";
 import ProjectShell from "@/components/ProjectShell";
 import { Button } from "@/components/ui/button";
 import SiteFormModal from "@/components/SiteFormModal";
-import SiteInventoryModal from "@/components/SiteInventoryModal";
 
 const STATUS_ICONS = {
   pending: Circle,
@@ -137,13 +136,17 @@ export default function SiteDetailPage() {
   const { data: site, isLoading: siteLoading } = useSite(siteId);
   const { data: project } = useGroup(projectId);
   const { data: allSites = [] } = useSites();
+  const { data: allGroups = [] } = useGroups();
+  // false, or which part of the edit form to open at ("details" or "equipment").
   const [editing, setEditing] = useState(false);
-  const [editingInventory, setEditingInventory] = useState(false);
   const { data: jobsData, isLoading: jobsLoading } = useJobs({ site_id: siteId, limit: 200 });
   const jobs = jobsData?.items || [];
   const { data: workflows = [] } = useWorkflows({ project_id: projectId });
 
   const myGroupRole = getMyGroupRole(project, vizUser);
+  // The circles a site can be moved between: the lowest-level groups of this project.
+  const projectGroupIds = getDescendantIds(allGroups, projectId);
+  const circles = allGroups.filter((g) => projectGroupIds.includes(g.id) && g.id !== projectId && !allGroups.some((c) => c.parent_id === g.id));
   const basePath = `/projects/${projectId}`;
 
   const workflowMap = {};
@@ -224,7 +227,7 @@ export default function SiteDetailPage() {
             </div>
             <div className="flex items-center gap-2 shrink-0">
               {can.manageSites(vizUser) && (
-                <Button variant="secondary" size="sm" className="gap-1.5" onClick={() => setEditing(true)}>
+                <Button variant="secondary" size="sm" className="gap-1.5" onClick={() => setEditing("details")}>
                   <Pencil size={13} /> Edit
                 </Button>
               )}
@@ -272,7 +275,7 @@ export default function SiteDetailPage() {
           </div>
         </div>
 
-        <SiteInventoryCard assets={site.assets} remarks={site.remarks} onEdit={can.manageSites(vizUser) ? () => setEditingInventory(true) : undefined} />
+        <SiteInventoryCard assets={site.assets} remarks={site.remarks} onEdit={can.manageSites(vizUser) ? () => setEditing("equipment") : undefined} />
 
         {/* Workflow Coverage */}
         {Object.keys(workflowJobs).length > 0 && (
@@ -390,8 +393,15 @@ export default function SiteDetailPage() {
           )}
         </div>
       </div>
-      <SiteInventoryModal open={editingInventory} onClose={() => setEditingInventory(false)} site={site} />
-      <SiteFormModal open={editing} onClose={() => setEditing(false)} site={site} sites={allSites} opcos={project?.opcos || []} />
+      <SiteFormModal
+        open={!!editing}
+        onClose={() => setEditing(false)}
+        site={site}
+        focus={editing}
+        sites={allSites}
+        opcos={project?.opcos || []}
+        groups={circles}
+      />
     </ProjectShell>
   );
 }

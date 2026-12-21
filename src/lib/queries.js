@@ -74,6 +74,14 @@ export function useGroup(id) {
     enabled: !!id,
   });
 }
+// Several groups' details at once, shared with useGroup's cache. Returns { [groupId]: group }.
+export function useGroupsById(ids = []) {
+  const authFetch = useAuthFetch();
+  return useQueries({
+    queries: ids.map((id) => ({ queryKey: queryKeys.group(id), queryFn: () => authFetch(`/api/v1/groups/${id}`) })),
+    combine: (results) => Object.fromEntries(ids.map((id, i) => [id, results[i].data])),
+  });
+}
 export function useGroupSites(groupId, filters = {}) {
   const authFetch = useAuthFetch();
   return useQuery({
