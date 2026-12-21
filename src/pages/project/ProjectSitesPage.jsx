@@ -1,7 +1,7 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Search, Loader2, MapPin, User, ChevronDown, Hash, Building2, ExternalLink, Plus } from "lucide-react";
-import { useSites, useGroups, useGroup, useTransferSite, useSearchMembers } from "@/lib/queries";
+import { Search, Loader2, MapPin, User, ChevronDown, ExternalLink, Plus, List, Map as MapIcon, Check } from "lucide-react";
+import { useSites, useGroups, useGroup, useTransferSite } from "@/lib/queries";
 import { useAuth0 } from "@auth0/auth0-react";
 import { apiRequest } from "@/lib/api";
 import { useQueryClient } from "@tanstack/react-query";
@@ -62,65 +62,141 @@ function AssignGroupModal({ open, onClose, siteIds, groups, projectId }) {
   );
 }
 
-// ── Assign Technician Modal ──
-function AssignTechModal({ open, onClose, siteIds }) {
+// ── Technician picking ──
+// The project's people, technicians first; no typing needed to see them.
+function projectPeople(project) {
+  const order = { surveyor: 0, admin: 1 };
+  return [...(project?.members || [])]
+    .filter((m) => m.user_id)
+    .sort((a, b) => (order[a.role] ?? 2) - (order[b.role] ?? 2) || (a.name || a.email || "").localeCompare(b.name || b.email || ""));
+}
+
+function useSetTechnician() {
   const { getAccessTokenSilently } = useAuth0();
   const qc = useQueryClient();
-  const [search, setSearch] = useState("");
-  const [assigning, setAssigning] = useState(false);
-  const { data: searchResults = [], isLoading: searching } = useSearchMembers(search);
+  return async (siteIds, userId) => {
+    const token = await getAccessTokenSilently();
+    for (const siteId of siteIds) { await apiRequest(`/api/v1/sites/${siteId}`, { token, method: "PATCH", body: { technician_id: userId } }); }
+    await qc.invalidateQueries({ queryKey: ["sites"] });
+  };
+}
 
-  async function handleAssign(userId) {
-    if (siteIds.length === 0) return;
-    setAssigning(true);
-    try {
-      const token = await getAccessTokenSilently();
-      for (const siteId of siteIds) { await apiRequest(`/api/v1/sites/${siteId}`, { token, method: "PATCH", body: { technician_id: userId } }); }
-      qc.invalidateQueries({ queryKey: ["sites"] });
-      setSearch("");
-      onClose();
-    } catch {}
-    setAssigning(false);
+function PeopleList({ people, currentId, busyId, onPick, autoFocus }) {
+  const [q, setQ] = useState("");
+  const shown = people.filter((m) => !q || `${m.name || ""} ${m.email || ""}`.toLowerCase().includes(q.toLowerCase()));
+  return (
+    <>
+      {people.length > 6 && (
+        <div className="relative p-2 border-b border-canvas">
+          <Search size={13} className="absolute left-4 top-1/2 -translate-y-1/2 text-text-disabled" />
+          <input autoFocus={autoFocus} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter people…" className="h-[34px] w-full pl-8 pr-2 rounded-md border border-border bg-white text-md outline-none focus:border-accent" autoComplete="off" />
+        </div>
+      )}
+      <div className="max-h-[280px] overflow-y-auto">
+        {shown.length === 0 ? (
+          <p className="py-6 text-center text-md text-text-muted">{people.length ? "No one matches" : "No one is in this project yet"}</p>
+        ) : shown.map((m) => (
+          <button key={m.user_id} type="button" onClick={() => onPick(m.user_id)} disabled={!!busyId} className="w-full flex items-center gap-3 px-3.5 py-2.5 text-left hover:bg-surface-hover disabled:opacity-60 transition-colors cursor-pointer">
+            <div className="w-7 h-7 rounded-full bg-accent-light flex items-center justify-center shrink-0">
+              <span className="text-xs font-bold text-accent-text">{(m.name || m.email || "?")[0].toUpperCase()}</span>
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-md font-medium text-text-primary truncate">{m.name || m.email}</p>
+              <p className="text-sm text-text-muted truncate">{m.role === "surveyor" ? "Technician" : m.role === "admin" ? "Manager" : m.role}</p>
+            </div>
+            {busyId === m.user_id ? <Loader2 size={14} className="animate-spin text-text-muted" /> : currentId === m.user_id && <Check size={15} className="text-accent shrink-0" />}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function AssignTechModal({ open, onClose, siteIds, people }) {
+  const setTechnician = useSetTechnician();
+  const [busyId, setBusyId] = useState(null);
+  const [error, setError] = useState("");
+  async function pick(userId) {
+    setBusyId(userId); setError("");
+    try { await setTechnician(siteIds, userId); onClose(); } catch (e) { setError(e.message || "Could not change the technician. Try again."); }
+    setBusyId(null);
   }
-
   return (
     <Modal open={open} onClose={onClose}>
       <div className="p-6">
-        <h3 className="text-2xl font-semibold text-text-primary mb-1">Assign Technician</h3>
-        <p className="text-md text-text-secondary mb-4">Assign to {siteIds.length} site{siteIds.length !== 1 ? "s" : ""}.</p>
-        <div className="relative mb-3">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-disabled" />
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name..." className="h-[42px] w-full pl-9 pr-3 rounded-lg border-[1.5px] border-border bg-white text-md outline-none focus:border-accent" autoComplete="off" />
+        <h3 className="text-2xl font-semibold text-text-primary mb-1">Change technician</h3>
+        <p className="text-md text-text-secondary mb-4">Pick who looks after {siteIds.length} selected site{siteIds.length !== 1 ? "s" : ""}.</p>
+        <div className="border border-border rounded-lg overflow-hidden">
+          <PeopleList people={people} busyId={busyId} onPick={pick} autoFocus />
         </div>
-        <div className="max-h-[280px] overflow-y-auto border border-border rounded-lg">
-          {search.length < 2 ? (
-            <p className="py-6 text-center text-md text-text-muted">Type at least 2 characters</p>
-          ) : searching ? (
-            <div className="flex items-center justify-center py-8"><Loader2 size={14} className="animate-spin text-text-muted" /></div>
-          ) : searchResults.length === 0 ? (
-            <p className="py-6 text-center text-md text-text-muted">No members found</p>
-          ) : (
-            searchResults.map((m) => (
-              <button key={m.user_id} onClick={() => handleAssign(m.user_id)} disabled={assigning} className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-surface-hover transition-colors cursor-pointer border-b border-canvas last:border-0">
-                <div className="w-8 h-8 rounded-full bg-accent-light flex items-center justify-center shrink-0">
-                  <span className="text-sm font-bold text-accent-text">{(m.name || m.email)[0].toUpperCase()}</span>
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-md font-medium text-text-primary truncate">{m.name || m.email}</p>
-                  {m.name && <p className="text-base text-text-muted truncate">{m.email}</p>}
-                </div>
-              </button>
-            ))
-          )}
-        </div>
-        <div className="flex justify-end mt-4"><Button variant="secondary" size="sm" onClick={onClose} disabled={assigning}>Cancel</Button></div>
+        {error && <p role="alert" className="mt-3 text-base text-red-600">{error}</p>}
+        <div className="flex justify-end mt-4"><Button variant="secondary" size="sm" onClick={onClose} disabled={!!busyId}>Cancel</Button></div>
       </div>
     </Modal>
   );
 }
 
+/** The technician's name in a row; managers click it to change the technician. */
+function TechnicianCell({ site, people, editable }) {
+  const [open, setOpen] = useState(false);
+  const [busyId, setBusyId] = useState(null);
+  const [above, setAbove] = useState(false);
+  const [error, setError] = useState("");
+  const box = useRef(null);
+  const setTechnician = useSetTechnician();
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e) => { if (!box.current?.contains(e.target)) setOpen(false); };
+    const esc = (e) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", esc); };
+  }, [open]);
+
+  async function pick(userId) {
+    if (userId === site.technician_id) { setOpen(false); return; }
+    setBusyId(userId); setError("");
+    try { await setTechnician([site.id], userId); setOpen(false); } catch (e) { setError(e.message || "Could not change the technician. Try again."); }
+    setBusyId(null);
+  }
+
+  const name = site.technician_name ? (
+    <span className="flex items-center gap-1.5 min-w-0">
+      <span className="w-5 h-5 rounded-full bg-accent-light flex items-center justify-center shrink-0">
+        <span className="text-[8px] font-bold text-accent-text">{site.technician_name[0].toUpperCase()}</span>
+      </span>
+      <span className="text-base text-text-primary truncate">{site.technician_name}</span>
+    </span>
+  ) : <span className="text-base text-text-disabled">No technician</span>;
+
+  if (!editable) return name;
+  return (
+    <div ref={box} className="relative" onClick={(e) => e.stopPropagation()}>
+      <button
+        type="button"
+        title="Change technician"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={(e) => { setAbove(window.innerHeight - e.currentTarget.getBoundingClientRect().bottom < 340); setOpen((o) => !o); }}
+        className="group max-w-full flex items-center gap-1 -mx-1.5 px-1.5 py-1 rounded-md hover:bg-canvas cursor-pointer"
+      >
+        {name}
+        <ChevronDown size={12} className="shrink-0 text-text-muted opacity-60 group-hover:opacity-100" />
+      </button>
+      {open && (
+        <div className={`absolute z-30 left-0 w-[260px] bg-white border border-border rounded-[10px] shadow-[0_10px_30px_rgba(0,0,0,0.14)] overflow-hidden ${above ? "bottom-full mb-1" : "top-full mt-1"}`}>
+          <p className="px-3.5 pt-2.5 pb-1 text-xs font-semibold uppercase tracking-[0.04em] text-text-muted">Technician for {site.name}</p>
+          <PeopleList people={people} currentId={site.technician_id} busyId={busyId} onPick={pick} autoFocus />
+          {error && <p role="alert" className="px-3.5 py-2 border-t border-canvas text-sm text-red-600">{error}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── Site Card (row-style on desktop, stacks on mobile) ──
-function SiteCard({ site, group, selected, onSelect, onClick }) {
+function SiteCard({ site, group, selected, onSelect, onClick, people, editable }) {
   return (
     <div
       onClick={onClick}
@@ -158,17 +234,8 @@ function SiteCard({ site, group, selected, onSelect, onClick }) {
         </div>
 
         {/* Technician */}
-        <div className="w-[140px] min-w-0 shrink-0">
-          {site.technician_name ? (
-            <div className="flex items-center gap-1.5">
-              <div className="w-5 h-5 rounded-full bg-accent-light flex items-center justify-center shrink-0">
-                <span className="text-[8px] font-bold text-accent-text">{site.technician_name[0].toUpperCase()}</span>
-              </div>
-              <span className="text-base text-text-primary truncate">{site.technician_name}</span>
-            </div>
-          ) : (
-            <span className="text-base text-text-disabled">No technician</span>
-          )}
+        <div className="w-[170px] min-w-0 shrink-0">
+          <TechnicianCell site={site} people={people} editable={editable} />
         </div>
 
         {/* District + Map */}
@@ -213,7 +280,7 @@ function SiteCard({ site, group, selected, onSelect, onClick }) {
             </p>
           )}
           <div className="flex items-center gap-3 flex-wrap text-sm text-text-secondary">
-            <span className="flex items-center gap-1"><User size={10} className="text-text-muted" /> {site.technician_name || "No tech"}</span>
+            {editable ? <TechnicianCell site={site} people={people} editable /> : <span className="flex items-center gap-1"><User size={10} className="text-text-muted" /> {site.technician_name || "No tech"}</span>}
             {site.district && <span className="flex items-center gap-1"><MapPin size={10} className="text-text-muted" /> {site.district}</span>}
             {site.latitude && site.longitude && (
               <button
@@ -247,6 +314,11 @@ export default function ProjectSitesPage() {
   const [showAssignTech, setShowAssignTech] = useState(false);
   const [showAddSite, setShowAddSite] = useState(false);
   const groupFilter = searchParams.get("group_id") || "";
+  // List or map; the map takes most of a laptop screen, so the list comes first.
+  const [view, setView] = useState(() => (localStorage.getItem("vizbot:sites-view") === "map" ? "map" : "list"));
+  const chooseView = (v) => { setView(v); localStorage.setItem("vizbot:sites-view", v); };
+  const people = projectPeople(project);
+  const canManage = can.manageSites(vizUser);
 
   const descIds = getDescendantIds(allGroups, projectId);
   const projectSites = allSites.filter((s) => descIds.includes(s.group_id));
@@ -298,17 +370,6 @@ export default function ProjectSitesPage() {
           )}
         </div>
 
-        {/* Bulk action bar */}
-        {can.manageSites(vizUser) && selectedIds.length > 0 && (
-          <div className="flex items-center gap-3 bg-[#1A1A1A] text-white rounded-[10px] px-4 py-2.5 mb-4">
-            <span className="text-base font-medium">{selectedIds.length} site{selectedIds.length !== 1 ? "s" : ""} selected</span>
-            <div className="flex-1" />
-            <Button size="sm" className="bg-transparent border border-[#666] text-white hover:bg-white/10 h-[30px] text-sm" onClick={() => setShowAssignGroup(true)}>Assign to Group</Button>
-            <Button size="sm" className="bg-transparent border border-[#666] text-white hover:bg-white/10 h-[30px] text-sm" onClick={() => setShowAssignTech(true)}>Assign Technician</Button>
-            <button onClick={() => setSelectedIds([])} className="text-[#999] hover:text-white cursor-pointer text-base">Clear</button>
-          </div>
-        )}
-
         {/* Search + controls */}
         <div className="flex items-center gap-2.5 mb-4 flex-wrap">
           <div className="relative w-full sm:w-auto">
@@ -326,11 +387,19 @@ export default function ProjectSitesPage() {
           {(search || groupFilter) && (
             <button onClick={() => { setSearch(""); navigate(`/projects/${projectId}/sites`, { replace: true }); }} className="text-base text-text-muted hover:text-text-secondary cursor-pointer">Clear filters</button>
           )}
-          <span className="text-base text-text-muted ml-auto">{filtered.length} results</span>
+          {filtered.length > 0 && (
+            <div role="tablist" aria-label="View" className="ml-auto flex items-center p-0.5 rounded-lg border border-border bg-white">
+              {[["list", <List size={13} />, "List"], ["map", <MapIcon size={13} />, "Map"]].map(([v, icon, label]) => (
+                <button key={v} role="tab" aria-selected={view === v} onClick={() => chooseView(v)} className={`h-[30px] px-3 flex items-center gap-1.5 rounded-md text-base font-medium cursor-pointer transition-colors ${view === v ? "bg-[#1A1A1A] text-white" : "text-text-secondary hover:bg-canvas"}`}>
+                  {icon} {label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* The sites in view, on a map */}
-        {!isLoading && filtered.length > 0 && (
+        {!isLoading && filtered.length > 0 && view === "map" && (
           <Suspense fallback={<div className="mb-4 h-[300px] sm:h-[420px] bg-white border border-border rounded-[14px]" />}>
             <SitesMap sites={filtered} routeSites={projectSites} onOpenSite={(siteId) => navigate(`/projects/${projectId}/sites/${siteId}`)} />
           </Suspense>
@@ -349,13 +418,13 @@ export default function ProjectSitesPage() {
               </Button>
             )}
           </div>
-        ) : (
+        ) : view === "list" && (
           <>
           <div className="hidden lg:flex items-center gap-4 px-4 mb-1">
             <div className="w-4 shrink-0" />
             <span className="w-[200px] shrink-0 text-xs font-semibold text-text-muted uppercase tracking-[0.04em]">Site</span>
             <span className="w-[180px] shrink-0 text-xs font-semibold text-text-muted uppercase tracking-[0.04em]">Group</span>
-            <span className="w-[140px] shrink-0 text-xs font-semibold text-text-muted uppercase tracking-[0.04em]">Technician</span>
+            <span className="w-[170px] shrink-0 text-xs font-semibold text-text-muted uppercase tracking-[0.04em]">Technician</span>
             <span className="flex-1 text-xs font-semibold text-text-muted uppercase tracking-[0.04em]">Location</span>
             <span className="w-[100px] shrink-0 text-xs font-semibold text-text-muted uppercase tracking-[0.04em] text-right">Type</span>
           </div>
@@ -368,12 +437,26 @@ export default function ProjectSitesPage() {
                 selected={selectedIds.includes(site.id)}
                 onSelect={() => toggleSelect(site.id)}
                 onClick={() => navigate(`/projects/${projectId}/sites/${site.id}`)}
+                people={people}
+                editable={canManage}
               />
             ))}
           </div>
+          {canManage && selectedIds.length > 0 && <div className="h-20" />}
           </>
         )}
       </div>
+
+      {/* Selection bar: pinned to the bottom so it is in view wherever the ticked sites are */}
+      {canManage && selectedIds.length > 0 && (
+        <div className="fixed z-40 bottom-4 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-[640px] flex flex-wrap items-center gap-2 sm:gap-3 bg-[#1A1A1A] text-white rounded-[12px] px-4 py-2.5 shadow-[0_10px_30px_rgba(0,0,0,0.25)]">
+          <span className="text-base font-medium">{selectedIds.length} site{selectedIds.length !== 1 ? "s" : ""} selected</span>
+          <div className="flex-1" />
+          <Button size="sm" className="bg-white text-[#1A1A1A] hover:bg-white/90 h-[30px] text-sm" onClick={() => setShowAssignTech(true)}>Change technician</Button>
+          <Button size="sm" className="bg-transparent border border-[#666] text-white hover:bg-white/10 h-[30px] text-sm" onClick={() => setShowAssignGroup(true)}>Move to group</Button>
+          <button onClick={() => setSelectedIds([])} className="text-[#999] hover:text-white cursor-pointer text-base">Clear</button>
+        </div>
+      )}
 
       <AssignGroupModal
         open={showAssignGroup}
@@ -386,6 +469,7 @@ export default function ProjectSitesPage() {
         open={showAssignTech}
         onClose={() => { setShowAssignTech(false); setSelectedIds([]); }}
         siteIds={selectedIds}
+        people={people}
       />
       <SiteFormModal
         open={showAddSite}
