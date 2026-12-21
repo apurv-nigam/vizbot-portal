@@ -45,7 +45,7 @@ export default function SiteInventoryCard({ assets, remarks, onEdit }) {
         </div>
       )}
       {assets?.length > 0 && (
-        <ul className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+        <ul className="grid grid-cols-2 @md:grid-cols-3 @2xl:grid-cols-4 gap-2.5">
           {assets.map((a, i) => {
             const Icon = iconFor(a.category);
             return (

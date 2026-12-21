@@ -16,6 +16,7 @@ import ProjectShell from "@/components/ProjectShell";
 const SitesMap = lazy(() => import("@/components/SitesMap"));
 import { Button } from "@/components/ui/button";
 import SiteFormModal from "@/components/SiteFormModal";
+import SiteDetail from "@/components/SiteDetail";
 
 // ── Assign Group Modal ──
 function AssignGroupModal({ open, onClose, siteIds, groups, projectId }) {
@@ -292,11 +293,57 @@ function SiteCard({ site, group, selected, onSelect, onClick, people, editable }
   );
 }
 
+// Wide enough to show the list and a site side by side (the sidebar takes 250px).
+const SIDE_BY_SIDE = "(min-width: 1100px)";
+function useWide() {
+  const [wide, setWide] = useState(() => window.matchMedia(SIDE_BY_SIDE).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(SIDE_BY_SIDE);
+    const on = () => setWide(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return wide;
+}
+
+// ── Compact card, for the narrow list beside an open site ──
+function CompactSiteCard({ site, group, open, selected, onSelect, onClick, selectable }) {
+  return (
+    <div
+      data-site-id={site.id}
+      onClick={onClick}
+      aria-current={open ? "true" : undefined}
+      className={`flex items-start gap-3 rounded-[10px] border px-3 py-2.5 cursor-pointer transition-colors ${
+        open ? "bg-accent-light/60 border-accent shadow-[0_0_0_1px_var(--color-accent)]" : "bg-white border-border hover:border-accent/30"
+      }`}
+    >
+      {selectable && (
+        <div
+          onClick={(e) => { e.stopPropagation(); onSelect(); }}
+          className={`w-4 h-4 mt-0.5 rounded border-[1.5px] flex items-center justify-center cursor-pointer shrink-0 ${selected ? "bg-accent border-accent" : "border-[#CBD5E1] bg-white"}`}
+        >
+          {selected && <span className="text-white text-2xs font-bold">✓</span>}
+        </div>
+      )}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline gap-2">
+          <p className="text-md font-semibold text-text-primary truncate">{site.name}</p>
+          {site.code && <span className="text-xs font-mono text-text-muted shrink-0">{site.code}</span>}
+        </div>
+        <p className="text-sm text-text-secondary truncate mt-0.5">
+          {group?.name || "No circle"} · {site.technician_name || <span className="text-text-disabled">No technician</span>}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 // ── Main Page ──
 export default function ProjectSitesPage() {
   const navigate = useNavigate();
   const { id: projectId } = useParams();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const wide = useWide();
   const { vizUser } = useUser();
 
   const { data: allSites = [], isLoading } = useSites();
@@ -347,9 +394,42 @@ export default function ProjectSitesPage() {
 
   const allSelected = filtered.length > 0 && selectedIds.length === filtered.length;
 
+  // The site open beside the list (wide screens only). Kept in the address so
+  // reloading, Back and shared links show the same site.
+  const openSiteId = searchParams.get("site") || "";
+  const panelOpen = wide && view === "list" && !!openSiteId;
+  function openSite(siteId, { replace = false } = {}) {
+    if (!wide) { navigate(`/projects/${projectId}/sites/${siteId}`); return; }
+    setSearchParams((prev) => { const next = new URLSearchParams(prev); next.set("site", siteId); return next; }, { replace });
+  }
+  function closeSite() {
+    setSearchParams((prev) => { const next = new URLSearchParams(prev); next.delete("site"); return next; });
+  }
+
+  // Keep the open site in view in the list, and let ↑/↓ and Esc move through it.
+  useEffect(() => {
+    if (!panelOpen) return;
+    document.querySelector(`[data-site-id="${openSiteId}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [panelOpen, openSiteId]);
+  useEffect(() => {
+    if (!panelOpen) return;
+    const onKey = (e) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+      const t = e.target;
+      if (t.closest?.("input, textarea, select, [contenteditable=true]")) return;
+      if (document.querySelector(".fixed.inset-0.z-\\[90\\]")) return; // a dialog is open
+      const i = filtered.findIndex((x) => x.id === openSiteId);
+      if (e.key === "Escape") { closeSite(); }
+      else if (e.key === "ArrowDown" && i < filtered.length - 1) { e.preventDefault(); openSite(filtered[i + 1].id, { replace: true }); }
+      else if (e.key === "ArrowUp" && i > 0) { e.preventDefault(); openSite(filtered[i - 1].id, { replace: true }); }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  });
+
   return (
     <ProjectShell>
-      <div className="max-w-[1200px] mx-auto px-6 lg:px-8 py-6">
+      <div className={panelOpen ? "px-6 py-6" : "max-w-[1200px] mx-auto px-6 lg:px-8 py-6"}>
         {/* Header */}
         <div className="flex items-center justify-between mb-6">
           <div>
@@ -397,7 +477,7 @@ export default function ProjectSitesPage() {
         {/* The sites in view, on a map */}
         {!isLoading && filtered.length > 0 && view === "map" && (
           <Suspense fallback={<div className="mb-4 h-[300px] sm:h-[420px] bg-white border border-border rounded-[14px]" />}>
-            <SitesMap sites={filtered} routeSites={projectSites} onOpenSite={(siteId) => navigate(`/projects/${projectId}/sites/${siteId}`)} />
+            <SitesMap sites={filtered} routeSites={projectSites} onOpenSite={(siteId) => { if (wide) chooseView("list"); openSite(siteId); }} />
           </Suspense>
         )}
 
@@ -413,6 +493,27 @@ export default function ProjectSitesPage() {
                 <Plus size={13} /> Add site
               </Button>
             )}
+          </div>
+        ) : view === "list" && panelOpen ? (
+          <div className="flex items-start gap-4">
+            <div className="w-[340px] shrink-0 grid gap-1.5" aria-label="Sites">
+              {filtered.map((site) => (
+                <CompactSiteCard
+                  key={site.id}
+                  site={site}
+                  group={site.group_id ? groupMap[site.group_id] : null}
+                  open={site.id === openSiteId}
+                  selectable={canManage}
+                  selected={selectedIds.includes(site.id)}
+                  onSelect={() => toggleSelect(site.id)}
+                  onClick={() => openSite(site.id)}
+                />
+              ))}
+              {canManage && selectedIds.length > 0 && <div className="h-20" />}
+            </div>
+            <aside aria-label="Site" className="flex-1 min-w-0 sticky top-4 max-h-[calc(100vh-2rem)] overflow-y-auto bg-white border border-border rounded-[14px] shadow-[0_2px_12px_rgba(0,0,0,0.04)]">
+              <SiteDetail key={openSiteId} projectId={projectId} siteId={openSiteId} variant="panel" onClose={closeSite} />
+            </aside>
           </div>
         ) : view === "list" && (
           <>
@@ -432,7 +533,7 @@ export default function ProjectSitesPage() {
                 group={site.group_id ? groupMap[site.group_id] : null}
                 selected={selectedIds.includes(site.id)}
                 onSelect={() => toggleSelect(site.id)}
-                onClick={() => navigate(`/projects/${projectId}/sites/${site.id}`)}
+                onClick={() => openSite(site.id)}
                 people={peopleForSites([site], circlesById)}
                 editable={canManage}
               />
