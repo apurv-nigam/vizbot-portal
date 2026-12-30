@@ -46,7 +46,11 @@ export function newField(type) {
 export const copyField = (f) => ({ ...structuredClone(f), id: `field_${uid()}` });
 
 export function copyTask(t) {
-  return { ...structuredClone(t), id: `task_${uid()}`, name: t.name ? `${t.name} (copy)` : "", fields: t.fields.map(copyField) };
+  const fields = t.fields.map(copyField);
+  // "Only ask when" rules point at questions of the same task, so point them at the copies.
+  const newId = Object.fromEntries(t.fields.map((f, i) => [f.id, fields[i].id]));
+  for (const f of fields) if (f.show_if?.field && newId[f.show_if.field]) f.show_if = { ...f.show_if, field: newId[f.show_if.field] };
+  return { ...structuredClone(t), id: `task_${uid()}`, name: t.name ? `${t.name} (copy)` : "", fields };
 }
 
 // ── Photo rule ──
@@ -80,6 +84,62 @@ export function photoRuleSummary(field) {
   const when = field.photo_rule?.when || [];
   const labels = answerChoices(field).filter((c) => when.includes(c.value)).map((c) => c.label);
   return labels.length ? `Photo if ${labels.join(" / ")}` : null;
+}
+
+// ── Only ask when ──
+// A question can be asked only after an earlier question of the same task gets certain answers:
+//   field.show_if = { field: "<id of the earlier question>", when: [<answer>, ...] }
+// Until that question is answered, and when it gets any other answer, the question is skipped:
+// the agent does not see it, it is not required, and the job page leaves it out.
+
+export const supportsShowIf = supportsPhotoRule; // only a question with fixed answers can decide
+
+// Earlier questions of the task that this question can depend on.
+export function showIfSources(task, field) {
+  const i = task.fields.findIndex((f) => f.id === field.id);
+  return task.fields.slice(0, i < 0 ? task.fields.length : i).filter((f) => supportsShowIf(f) && f.show_if?.field !== field.id);
+}
+
+function answerMatches(field, answer, when) {
+  if (answer === undefined || answer === null || answer === "" || (Array.isArray(answer) && !answer.length)) return false;
+  // Older app versions saved Yes/No answers as text.
+  if (field.type === "boolean") return when.includes(answer === true || ["yes", "true"].includes(String(answer).toLowerCase()));
+  return Array.isArray(answer) ? answer.some((a) => when.includes(a)) : when.includes(answer);
+}
+
+// True when the agent is asked this question, given the task's answers so far.
+export function isAsked(task, field, taskData, seen = []) {
+  const rule = field.show_if;
+  if (!rule?.field) return true;
+  const source = (task.fields || []).find((f) => f.id === rule.field);
+  if (!source || seen.includes(source.id)) return true; // the question it depended on is gone: always ask
+  return isAsked(task, source, taskData, [...seen, field.id]) && answerMatches(source, taskData?.[source.id], rule.when || []);
+}
+
+const answered = (val) => val !== undefined && val !== null && val !== "" && !(Array.isArray(val) && !val.length);
+
+// The task's questions the agent was asked. An answer that is there is always shown: the app never sends
+// answers to skipped questions, and jobs filled in before a rule was added keep all their answers.
+export function askedFields(task, taskData) {
+  const fields = task.fields || [];
+  return fields.filter((f) => {
+    if (answered(taskData?.[f.id])) return true;
+    // A job filled in before this question existed answered the questions it now decides.
+    if (fields.some((d) => d.show_if?.field === f.id && answered(taskData?.[d.id]))) return false;
+    return isAsked(task, f, taskData);
+  });
+}
+
+// The job's tasks with only the questions that were asked, so every count and list leaves the skipped ones out.
+export const askedTasks = (tasks, submissions) =>
+  (tasks || []).map((t) => ({ ...t, fields: askedFields(t, submissions?.[t.id]) }));
+
+export function showIfSummary(task, field) {
+  const rule = field.show_if;
+  const source = rule?.field && task.fields.find((f) => f.id === rule.field);
+  if (!source) return null;
+  const labels = answerChoices(source).filter((c) => (rule.when || []).includes(c.value)).map((c) => c.label);
+  return `Only if "${shortLabel(source)}" is ${labels.join(" / ") || "…"}`;
 }
 
 // ── Pass rule ──
@@ -193,6 +253,11 @@ export function validate(tasks) {
         if (new Set(opts).size !== opts.length) m.push("Options must be different from each other");
       }
       if (f.photo_rule && !f.photo_rule.when?.length) m.push("Pick which answers need a photo");
+      if (f.show_if) {
+        const source = t.fields.find((x) => x.id === f.show_if.field);
+        if (!source || !supportsShowIf(source) || t.fields.indexOf(source) > t.fields.indexOf(f)) m.push("Pick an earlier question for \"Only ask when\"");
+        else if (!answerChoices(source).some((c) => (f.show_if.when || []).includes(c.value))) m.push("Pick which answers make this question appear");
+      }
       const range = numberRange(f);
       if (range && range.min != null && range.max != null && range.min > range.max) m.push("The lowest expected value is above the highest");
       if (m.length) fieldMsgs[f.id] = m;

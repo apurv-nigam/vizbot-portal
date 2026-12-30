@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { TaskCard, TaskDialog } from "@/components/JobActions/TaskSection";
 import { FailuresCard, ImageLightbox, SummaryRibbon } from "@/components/JobActions/JobResults";
 import { fieldPhotos, proofPhotos, taskStatus } from "@/components/JobActions/answers";
+import { askedTasks } from "@/components/WorkflowBuilder/model";
 import ReassignModal from "@/components/JobActions/ReassignModal";
 import DeleteJobsDialog from "@/components/JobActions/DeleteJobsDialog";
 
@@ -91,8 +92,9 @@ export default function JobDetailPage() {
   }
 
   const sc = STATUS_CONFIG[job.status] || STATUS_CONFIG.pending;
-  const tasks = job.capture_config?.tasks || [];
   const submissions = job.submissions || {};
+  // Questions the agent skipped because of an earlier answer are left out everywhere on this page.
+  const tasks = askedTasks(job.capture_config?.tasks, submissions);
   const reworkComments = job.rework_comments || {};
 
   const isPending = job.status === "pending";

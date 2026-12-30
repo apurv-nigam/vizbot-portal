@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, ChevronLeft, ChevronRight, Check, RotateCcw } from "lucide-react";
-import { AUTO_FIELDS, LAYOUTS, photoTriggered } from "./model";
+import { AUTO_FIELDS, LAYOUTS, isAsked, photoTriggered } from "./model";
 
 // A close-enough mock of the field app, so admins can see (and try) what agents will get.
 
@@ -99,7 +99,7 @@ function TaskBody({ task, answers, setAnswer, selectedFieldId, onSelectField }) 
     <div className="space-y-3">
       {task.description && <p className="text-sm text-text-muted leading-relaxed">{task.description}</p>}
       {task.fields.length === 0 && <p className="text-sm text-text-muted italic py-6 text-center">No questions in this task yet</p>}
-      {task.fields.map((f) => (
+      {task.fields.filter((f) => isAsked(task, f, answers)).map((f) => (
         <Question
           key={f.id}
           field={f}

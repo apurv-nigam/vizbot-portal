@@ -7,6 +7,7 @@ import {
   AlertTriangle, Briefcase, Pencil, Radio, X, Maximize2,
 } from "lucide-react";
 import { useSite, useSites, useJobs, useWorkflows, useGroup, useGroups } from "@/lib/queries";
+import { askedTasks } from "@/components/WorkflowBuilder/model";
 import { useUser } from "@/auth/UserProvider";
 import { can, getMyGroupRole } from "@/lib/permissions";
 import { STATUS_CONFIG, getDescendantIds } from "@/lib/constants";
@@ -99,8 +100,8 @@ function TimelineEntry({ job, navigate, projectId, workflowName }) {
           {/* Submission progress */}
           {job.capture_config?.tasks && (
             (() => {
-              const tasks = job.capture_config.tasks;
               const submissions = job.submissions || {};
+              const tasks = askedTasks(job.capture_config.tasks, submissions);
               const totalFields = tasks.reduce((sum, t) => sum + (t.fields?.length || 0), 0);
               const filled = tasks.reduce((sum, t) => {
                 const td = submissions[t.id] || {};

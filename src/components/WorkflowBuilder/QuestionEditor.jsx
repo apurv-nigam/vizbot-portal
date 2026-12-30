@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ArrowDown, ArrowUp, Check, Plus, X, AlertCircle } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { FIELD_TYPES, supportsPhotoRule, supportsResultRule, answerChoices, defaultPhotoRule, changeType, expectedText } from "./model";
+import { FIELD_TYPES, supportsPhotoRule, supportsResultRule, answerChoices, defaultPhotoRule, changeType, expectedText, showIfSources, shortLabel } from "./model";
 
 // 16px on phones stops iOS zooming the page when an input is focused.
 const INPUT = "!text-[16px] lg:!text-lg";
@@ -128,6 +128,64 @@ function PhotoRule({ field, onChange }) {
   );
 }
 
+// Ask this question only after an earlier question of the task gets certain answers.
+function ShowIfRule({ task, field, onChange }) {
+  const rule = field.show_if;
+  const sources = showIfSources(task, field);
+  const source = rule && task.fields.find((f) => f.id === rule.field);
+  if (!rule && sources.length === 0) return null;
+  const choices = source ? answerChoices(source) : [];
+  const when = rule?.when || [];
+
+  function pickSource(id) {
+    const next = task.fields.find((f) => f.id === id);
+    // A Yes / No question usually decides on Yes.
+    onChange({ show_if: { field: id, when: next?.type === "boolean" ? [true] : answerChoices(next || {}).slice(0, 1).map((c) => c.value) } });
+  }
+  function toggle(value) {
+    onChange({ show_if: { ...rule, when: when.includes(value) ? when.filter((w) => w !== value) : [...when, value] } });
+  }
+
+  return (
+    <div className="rounded-xl bg-canvas p-3 space-y-3">
+      <div className="flex items-center gap-3 min-h-[28px]">
+        <p className="flex-1 text-lg lg:text-md font-medium text-text-primary">Only ask after an earlier answer</p>
+        {/* undefined is dropped when the workflow is saved, so switching off removes the rule */}
+        <Switch checked={!!rule} label="Only ask after an earlier answer" onChange={(v) => (v ? pickSource(sources[0]?.id) : onChange({ show_if: undefined }))} />
+      </div>
+      {rule && (
+        <>
+          <div>
+            <label htmlFor={`showif_${field.id}`} className={LABEL}>Ask this question when</label>
+            <select
+              id={`showif_${field.id}`}
+              value={source ? source.id : ""}
+              onChange={(e) => pickSource(e.target.value)}
+              className="w-full h-11 lg:h-9 rounded-lg border-[1.5px] border-border bg-white px-2.5 text-[16px] lg:text-md text-text-primary cursor-pointer"
+            >
+              {!source && <option value="">Pick an earlier question</option>}
+              {sources.map((f) => <option key={f.id} value={f.id}>{shortLabel(f) || "Untitled question"}</option>)}
+            </select>
+          </div>
+          {source && (
+            <div>
+              <p className={LABEL}>is answered</p>
+              <div className="flex flex-wrap gap-2">
+                {choices.map((c) => (
+                  <button type="button" key={String(c.value)} aria-pressed={when.includes(c.value)} onClick={() => toggle(c.value)} className={pill(when.includes(c.value))}>
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-base text-text-muted mt-1.5">Otherwise the agent skips this question, even if it must be answered.</p>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 // Which answers pass. Any other answer is shown as needing attention on the finished inspection.
 function PassRule({ field, onChange }) {
   const pass = field.result_rule?.pass || [];
@@ -195,7 +253,7 @@ function RangeRule({ field, onChange }) {
 }
 
 // Everything about one question. Shown inside the question's own row in the list when it is opened.
-export default function QuestionEditor({ field, index, count, issues, showIssues, onChange, onDuplicate, onDelete, onMove, onClose }) {
+export default function QuestionEditor({ task, field, index, count, issues, showIssues, onChange, onDuplicate, onDelete, onMove, onClose }) {
   const update = (patch) => onChange({ ...field, ...patch });
   const flagged = showIssues && issues?.length;
 
@@ -244,6 +302,8 @@ export default function QuestionEditor({ field, index, count, issues, showIssues
         <p className="flex-1 text-lg lg:text-md font-medium text-text-primary">Agent must answer this</p>
         <Switch checked={!!field.required} onChange={(v) => update({ required: v })} label="Agent must answer this" />
       </div>
+
+      {task && <ShowIfRule task={task} field={field} onChange={update} />}
 
       {supportsResultRule(field) && <PassRule field={field} onChange={update} />}
 

@@ -242,6 +242,7 @@ export default function WorkflowBuilderPage() {
   const questionEditor = selectedField && (
     <QuestionEditor
       key={selectedField.id}
+      task={selectedTask}
       field={selectedField}
       index={selectedFieldIndex}
       count={selectedTask.fields.length}

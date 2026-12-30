@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertCircle, Camera, Check, ChevronDown, ChevronUp, GripVertical, Plus } from "lucide-react";
+import { AlertCircle, Camera, Check, ChevronDown, ChevronUp, CornerDownRight, GripVertical, Plus } from "lucide-react";
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy, arrayMove } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Button } from "@/components/ui/button";
-import { TASK_ICONS, fieldType, fieldFromText, photoRuleSummary, resultRuleSummary } from "./model";
+import { TASK_ICONS, fieldType, fieldFromText, photoRuleSummary, resultRuleSummary, showIfSummary } from "./model";
 import { Switch } from "./QuestionEditor";
 import { useSites } from "@/lib/queries";
 
@@ -85,7 +85,7 @@ function IconPicker({ value, onChange }) {
 }
 
 // One question in the list. Clicking it opens its settings right there; clicking another question moves the editor to that one.
-function QuestionRow({ field, index, selected, issues, onSelect, editor }) {
+function QuestionRow({ task, field, index, selected, issues, onSelect, editor }) {
   const rowRef = useRef(null);
   const open = selected && !!editor;
   useEffect(() => {
@@ -97,6 +97,7 @@ function QuestionRow({ field, index, selected, issues, onSelect, editor }) {
   const options = (field.options || []).filter((o) => o.trim());
   const ruleText = photoRuleSummary(field);
   const resultText = resultRuleSummary(field);
+  const showIfText = showIfSummary(task, field);
 
   return (
     <div
@@ -126,6 +127,11 @@ function QuestionRow({ field, index, selected, issues, onSelect, editor }) {
             {field.required && <span className="text-[#DC2626] not-italic" title="The agent must answer this"> *</span>}
           </span>
           <span className="flex flex-wrap gap-1.5 mt-1.5">
+            {showIfText && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-accent-light text-accent text-base lg:text-sm font-semibold max-w-full truncate">
+                <CornerDownRight size={11} className="shrink-0" /> {showIfText}
+              </span>
+            )}
             <span className="px-2 py-0.5 rounded-full bg-canvas text-base lg:text-sm font-semibold text-text-secondary max-w-full truncate">
               {meta.label}{options.length ? ` · ${options.join(", ")}` : ""}
             </span>
@@ -266,6 +272,7 @@ export default function TaskEditor({ task, index, total, issues, showIssues, sel
                     {task.fields.map((f, i) => (
                       <QuestionRow
                         key={f.id}
+                        task={task}
                         field={f}
                         index={i}
                         selected={f.id === selectedFieldId}
