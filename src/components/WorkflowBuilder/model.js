@@ -1,11 +1,12 @@
 import {
-  Camera, List, CheckSquare, Type, Hash, ToggleLeft, Calendar, ScanBarcode,
+  Camera, Images, List, CheckSquare, Type, Hash, ToggleLeft, Calendar, ScanBarcode,
   MapPin, Clock, Smartphone, User,
 } from "lucide-react";
 
 // Question types, in the order the builder offers them.
 export const FIELD_TYPES = [
   { value: "image", label: "Photo", desc: "Camera or gallery", icon: Camera },
+  { value: "photo_list", label: "Photo list", desc: "Several photos, each named", icon: Images },
   { value: "boolean", label: "Yes / No", desc: "A yes or no answer", icon: ToggleLeft },
   { value: "single_select", label: "Single choice", desc: "Pick one option", icon: List },
   { value: "multi_select", label: "Multiple choice", desc: "Pick any options", icon: CheckSquare },
@@ -40,8 +41,29 @@ export function newTask() {
 export function newField(type) {
   const base = { id: `field_${uid()}`, label: "", type, required: true };
   if (type === "single_select" || type === "multi_select") base.options = ["", ""];
+  if (type === "photo_list") base.shots = [newShot()];
   return base;
 }
+
+// ── Photo list ──
+// One question asking for several photos, each with its own name and number:
+//   field.shots = [{ id: "shot_…", label: "From the gate, the ground", count: 1 }, ...]
+// The field app keeps each shot's photos next to the question, under shotKey(field, shot).
+// The question is answered when every shot has at least its number of photos.
+
+export const MAX_SHOT_PHOTOS = 10;
+export const newShot = () => ({ id: `shot_${uid()}`, label: "", count: 1 });
+export const shotKey = (field, shot) => `${field.id}__${shot.id}`;
+export const shotCount = (shot) => Math.max(1, Math.min(MAX_SHOT_PHOTOS, Number(shot.count) || 1));
+
+// Photos taken for one shot.
+export function shotPhotos(field, shot, taskData) {
+  const val = taskData?.[shotKey(field, shot)];
+  return Array.isArray(val) ? val.filter(Boolean) : val ? [val] : [];
+}
+
+// Shots that have fewer photos than asked for.
+export const shortShots = (field, taskData) => (field.shots || []).filter((s) => shotPhotos(field, s, taskData).length < shotCount(s));
 
 export const copyField = (f) => ({ ...structuredClone(f), id: `field_${uid()}` });
 
@@ -123,7 +145,7 @@ const answered = (val) => val !== undefined && val !== null && val !== "" && !(A
 export function askedFields(task, taskData) {
   const fields = task.fields || [];
   return fields.filter((f) => {
-    if (answered(taskData?.[f.id])) return true;
+    if (answered(taskData?.[f.id]) || (f.shots || []).some((s) => answered(taskData?.[shotKey(f, s)]))) return true;
     // A job filled in before this question existed answered the questions it now decides.
     if (fields.some((d) => d.show_if?.field === f.id && answered(taskData?.[d.id]))) return false;
     return isAsked(task, f, taskData);
@@ -220,6 +242,7 @@ export function changeType(field, type) {
   } else {
     delete next.options;
   }
+  if (type === "photo_list") { if (!next.shots?.length) next.shots = [newShot()]; } else delete next.shots;
   if (field.photo_rule) {
     if (!supportsPhotoRule(next)) next.photo_rule = undefined;
     else if (!(isSelect(type) && isSelect(field.type))) next.photo_rule = { ...defaultPhotoRule(next), label: field.photo_rule.label || "" };
@@ -253,6 +276,10 @@ export function validate(tasks) {
         if (new Set(opts).size !== opts.length) m.push("Options must be different from each other");
       }
       if (f.photo_rule && !f.photo_rule.when?.length) m.push("Pick which answers need a photo");
+      if (f.type === "photo_list") {
+        if (!f.shots?.length) m.push("Add at least one photo to the list");
+        else if (f.shots.some((s) => !s.label?.trim())) m.push("Say what each photo in the list should show");
+      }
       if (f.show_if) {
         const source = t.fields.find((x) => x.id === f.show_if.field);
         if (!source || !supportsShowIf(source) || t.fields.indexOf(source) > t.fields.indexOf(f)) m.push("Pick an earlier question for \"Only ask when\"");

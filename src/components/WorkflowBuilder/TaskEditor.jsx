@@ -94,7 +94,9 @@ function QuestionRow({ task, field, index, selected, issues, onSelect, editor })
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: field.id });
   const style = { transform: CSS.Transform.toString(transform), transition, zIndex: isDragging ? 10 : "auto", position: "relative" };
   const meta = fieldType(field.type);
-  const options = (field.options || []).filter((o) => o.trim());
+  const options = field.type === "photo_list"
+    ? [`${(field.shots || []).length} ${(field.shots || []).length === 1 ? "photo" : "photos"} listed`]
+    : (field.options || []).filter((o) => o.trim());
   const ruleText = photoRuleSummary(field);
   const resultText = resultRuleSummary(field);
   const showIfText = showIfSummary(task, field);

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Check, MessageSquare, X } from "lucide-react";
-import { answerResult, expectedText, shortLabel } from "@/components/WorkflowBuilder/model";
-import { displayAnswer, fieldPhotos, hasAnswer, isFlagged, needsProof, proofPhotos, taskStatus } from "./answers";
+import { answerResult, expectedText, shortLabel, shortShots, shotCount, shotPhotos } from "@/components/WorkflowBuilder/model";
+import { displayAnswer, fieldAnswered, fieldPhotos, hasAnswer, isFlagged, isPhotoField, missingShots, needsProof, proofPhotos, taskStatus } from "./answers";
 import { ProofThumb, ResultMark, ResultRing } from "./JobResults";
 
 function PhotoTile({ photo, onOpen }) {
@@ -40,7 +40,7 @@ const CHOICE_TYPES = ["boolean", "single_select", "multi_select"];
 
 function StatusChip({ task, taskData, showStatus }) {
   const fields = task.fields || [];
-  const answered = fields.filter((f) => hasAnswer(taskData?.[f.id])).length;
+  const answered = fields.filter((f) => fieldAnswered(f, taskData)).length;
   const st = taskStatus(task, taskData);
   const issues = st.fail + st.missing;
   if (!showStatus) return <span className="text-[13px] text-text-secondary shrink-0">{answered} of {fields.length} answered</span>;
@@ -62,7 +62,10 @@ function IssueBlock({ field, taskData, onOpenPhoto }) {
       <div className="flex-1 min-w-0">
         <p className="text-[14px] leading-snug text-text-primary break-words">{field.label}</p>
         <p className="mt-0.5 text-[14px]">
-          <span className="font-bold text-[#DC2626]">{has ? displayAnswer(field, val) : field.type === "image" ? "No photo" : "Not answered"}</span>
+          <span className="font-bold text-[#DC2626]">
+            {field.type === "photo_list" ? `Missing: ${missingShots(field, taskData).join(", ")}`
+              : has ? displayAnswer(field, val) : field.type === "image" ? "No photo" : "Not answered"}
+          </span>
           {has && expectedText(field) && <span className="text-[12.5px] text-text-secondary"> · {expectedText(field).toLowerCase()}</span>}
         </p>
       </div>
@@ -95,8 +98,8 @@ function ReadingTile({ field, val }) {
 // Clicking the card opens every question and answer of the task.
 export function TaskCard({ task, taskData, reworkComment, showStatus = false, onOpen, onOpenPhoto }) {
   const all = task.fields || [];
-  const fields = all.filter((f) => f.type !== "image");
-  const answered = all.filter((f) => hasAnswer(taskData?.[f.id])).length;
+  const fields = all.filter((f) => !isPhotoField(f));
+  const answered = all.filter((f) => fieldAnswered(f, taskData)).length;
   const st = taskStatus(task, taskData);
   const issueCount = st.fail + st.missing;
   const isCheck = (f) => CHOICE_TYPES.includes(f.type);
@@ -208,10 +211,13 @@ export function TaskDialog({ task, taskData, reworkComment, showStatus, onClose,
 
 function TaskAnswers({ task, taskData, reworkComment, setPreview }) {
   const fields = task.fields || [];
-  const imageFields = fields.filter((f) => f.type === "image");
+  const imageFields = fields.filter(isPhotoField);
   const photos = imageFields.flatMap((f) => fieldPhotos(f, taskData));
-  const missingPhotoFields = imageFields.filter((f) => !hasAnswer(taskData?.[f.id]));
-  const answerFields = fields.filter((f) => f.type !== "image");
+  // A placeholder for every photo question without a photo, and for every photo of a list that is short
+  const missingPhotoFields = imageFields.flatMap((f) => f.type === "photo_list"
+    ? shortShots(f, taskData).map((s) => ({ id: `${f.id}/${s.id}`, required: f.required, label: s.label || f.label, note: `${shotPhotos(f, s, taskData).length} of ${shotCount(s)}` }))
+    : hasAnswer(taskData?.[f.id]) ? [] : [f]);
+  const answerFields = fields.filter((f) => !isPhotoField(f));
   return (
     <>
     {reworkComment && (
@@ -233,7 +239,7 @@ function TaskAnswers({ task, taskData, reworkComment, setPreview }) {
         {missingPhotoFields.map((f) => (
           <div key={f.id} className="min-w-0">
             <div className="aspect-[4/3] rounded-[10px] border border-dashed border-border-hover flex items-center justify-center px-2 text-center">
-              <span className={`text-[12px] ${f.required ? "text-[#DC2626] font-medium" : "text-text-muted"}`}>No photo</span>
+              <span className={`text-[12px] ${f.required ? "text-[#DC2626] font-medium" : "text-text-muted"}`}>{f.note ? `${f.note} photos` : "No photo"}</span>
             </div>
             <p className="text-[12px] text-text-secondary mt-1.5 truncate">{f.label}</p>
           </div>

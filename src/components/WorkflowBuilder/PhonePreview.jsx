@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, ChevronLeft, ChevronRight, Check, RotateCcw } from "lucide-react";
-import { AUTO_FIELDS, LAYOUTS, isAsked, photoTriggered } from "./model";
+import { AUTO_FIELDS, LAYOUTS, isAsked, photoTriggered, shotCount } from "./model";
 
 // A close-enough mock of the field app, so admins can see (and try) what agents will get.
 
@@ -18,6 +18,20 @@ function Answer({ field, value, onChange }) {
   switch (field.type) {
     case "image":
       return <PhotoSlot />;
+    case "photo_list":
+      return (
+        <div className="space-y-2">
+          {(field.shots || []).map((s, i) => (
+            <div key={s.id}>
+              <p className="flex items-baseline gap-2 text-sm font-semibold text-text-primary mb-1">
+                <span className="flex-1 min-w-0">{i + 1}. {s.label || <span className="italic text-text-muted font-normal">Unnamed photo</span>}</span>
+                <span className="text-text-muted font-medium shrink-0">0 of {shotCount(s)}</span>
+              </p>
+              <PhotoSlot />
+            </div>
+          ))}
+        </div>
+      );
     case "boolean":
       return (
         <div className="grid grid-cols-2 gap-1.5">

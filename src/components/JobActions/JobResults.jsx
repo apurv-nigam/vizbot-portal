@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronLeft, ChevronRight, Images, X } from "lucide-react";
 import { expectedText } from "@/components/WorkflowBuilder/model";
-import { displayAnswer, hasAnswer, isFlagged, proofPhotos, taskStatus } from "./answers";
+import { displayAnswer, hasAnswer, isFlagged, missingShots, proofPhotos, taskStatus } from "./answers";
 
 // Full-screen photo viewer. Close it with the X, a tap outside the photo, Esc, the phone's back button or a swipe down.
 // With a list of photos, the arrows, the arrow keys and a sideways swipe move between them.
@@ -203,7 +203,7 @@ export function FailuresCard({ tasks, submissions, onOpenTask, onOpenPhoto }) {
                     <li key={field.id} className="flex items-center gap-3">
                       <p className="flex-1 min-w-0 text-[14px] leading-snug text-text-secondary break-words">
                         {field.label}{" "}
-                        <span className="font-bold text-[#DC2626]">{has ? displayAnswer(field, val) : field.type === "image" ? "No photo" : "Not answered"}</span>
+                        <span className="font-bold text-[#DC2626]">{field.type === "photo_list" ? `Missing: ${missingShots(field, data).join(", ")}` : has ? displayAnswer(field, val) : field.type === "image" ? "No photo" : "Not answered"}</span>
                         {has && expectedText(field) && <span className="text-[13px]"> ({expectedText(field).toLowerCase()})</span>}
                       </p>
                       {proofPhotos(field, data).map((p, n) => <ProofThumb key={n} photo={p} onOpen={onOpenPhoto} />)}

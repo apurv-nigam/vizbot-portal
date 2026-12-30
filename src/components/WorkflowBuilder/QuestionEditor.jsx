@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { ArrowDown, ArrowUp, Check, Plus, X, AlertCircle } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Minus, Plus, X, AlertCircle } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { FIELD_TYPES, supportsPhotoRule, supportsResultRule, answerChoices, defaultPhotoRule, changeType, expectedText, showIfSources, shortLabel } from "./model";
+import { FIELD_TYPES, supportsPhotoRule, supportsResultRule, answerChoices, defaultPhotoRule, changeType, expectedText, showIfSources, shortLabel, newShot, shotCount, MAX_SHOT_PHOTOS } from "./model";
 
 // 16px on phones stops iOS zooming the page when an input is focused.
 const INPUT = "!text-[16px] lg:!text-lg";
@@ -75,6 +75,57 @@ function OptionsEditor({ field, onChange, showIssues }) {
       <button type="button" onClick={() => onChange({ options: [...options, ""] })} className="flex items-center gap-1 h-11 lg:h-8 text-lg lg:text-md font-semibold text-accent hover:text-accent-hover cursor-pointer">
         <Plus size={14} /> Add choice
       </button>
+    </div>
+  );
+}
+
+// The photos of a photo list: what each should show, and how many of it.
+function ShotsEditor({ field, onChange, showIssues }) {
+  const shots = field.shots || [];
+  const set = (next) => onChange({ shots: next });
+  const change = (i, patch) => set(shots.map((s, j) => (j === i ? { ...s, ...patch } : s)));
+  const move = (i, d) => { const next = [...shots]; [next[i], next[i + d]] = [next[i + d], next[i]]; set(next); };
+  const iconBtn = "w-11 h-11 lg:w-8 lg:h-8 shrink-0 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-canvas disabled:opacity-30 disabled:pointer-events-none cursor-pointer";
+
+  return (
+    <div>
+      <p className={LABEL}>Photos to take</p>
+      <ol className="space-y-2" data-shots>
+        {shots.map((s, i) => (
+          <li key={s.id} className="rounded-xl border border-border p-2 space-y-2">
+            <div className="flex items-center gap-1">
+              <span className="w-6 shrink-0 text-center text-md font-semibold text-text-muted">{i + 1}</span>
+              <Input
+                value={s.label}
+                autoFocus={!s.label && i === shots.length - 1 && shots.length > 1}
+                onChange={(e) => change(i, { label: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter") return;
+                  e.preventDefault();
+                  set([...shots.slice(0, i + 1), newShot(), ...shots.slice(i + 1)]);
+                }}
+                aria-label={`Photo ${i + 1}: what it should show`}
+                placeholder="e.g. From the gate, the ground"
+                className={`${INPUT} flex-1 ${showIssues && !s.label?.trim() ? "!border-[#FCA5A5]" : ""}`}
+              />
+              <button type="button" aria-label={`Remove photo ${i + 1}`} disabled={shots.length === 1} onClick={() => set(shots.filter((_, j) => j !== i))} className={`${iconBtn} hover:!text-[#DC2626] hover:!bg-[#FEF2F2]`}><X size={15} /></button>
+            </div>
+            <div className="flex items-center gap-1 pl-7">
+              <span className="text-md text-text-secondary mr-1">How many</span>
+              <button type="button" aria-label={`Fewer of photo ${i + 1}`} disabled={shotCount(s) <= 1} onClick={() => change(i, { count: shotCount(s) - 1 })} className={iconBtn}><Minus size={14} /></button>
+              <span className="w-7 text-center text-lg lg:text-md font-semibold tabular-nums" aria-live="polite">{shotCount(s)}</span>
+              <button type="button" aria-label={`More of photo ${i + 1}`} disabled={shotCount(s) >= MAX_SHOT_PHOTOS} onClick={() => change(i, { count: shotCount(s) + 1 })} className={iconBtn}><Plus size={14} /></button>
+              <span className="flex-1" />
+              <button type="button" aria-label={`Move photo ${i + 1} up`} disabled={i === 0} onClick={() => move(i, -1)} className={iconBtn}><ArrowUp size={14} /></button>
+              <button type="button" aria-label={`Move photo ${i + 1} down`} disabled={i === shots.length - 1} onClick={() => move(i, 1)} className={iconBtn}><ArrowDown size={14} /></button>
+            </div>
+          </li>
+        ))}
+      </ol>
+      <button type="button" onClick={() => set([...shots, newShot()])} className="flex items-center gap-1 h-11 lg:h-8 text-lg lg:text-md font-semibold text-accent hover:text-accent-hover cursor-pointer">
+        <Plus size={14} /> Add photo
+      </button>
+      <p className="text-base text-text-muted">The agent takes each photo in this order. Each one is labelled with its name on the job page.</p>
     </div>
   );
 }
@@ -297,6 +348,8 @@ export default function QuestionEditor({ task, field, index, count, issues, show
       </div>
 
       {(field.type === "single_select" || field.type === "multi_select") && <OptionsEditor field={field} onChange={update} showIssues={showIssues} />}
+
+      {field.type === "photo_list" && <ShotsEditor field={field} onChange={update} showIssues={showIssues} />}
 
       <div className="flex items-center gap-3 min-h-[28px]">
         <p className="flex-1 text-lg lg:text-md font-medium text-text-primary">Agent must answer this</p>
